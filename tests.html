@@ -8,7 +8,7 @@
 </style></head>
 <body><main class="wrap">
 <h1>The Oxford Game — Automated Test Runner</h1>
-<div class="muted">A separate developer tool. It loads the game in a hidden frame and checks deterministic board and rules behaviour. It does not start or alter a normal game.</div>
+<div class="muted">A separate developer tool. It loads the game in a hidden frame and checks deterministic board, rules and turn-flow behaviour. It does not start or alter a normal game.</div>
 <div class="toolbar"><button id="run">Run all tests</button><button id="rerun" class="secondary">Run failed tests again</button><button id="clear" class="secondary">Clear results</button></div>
 <div id="status">Loading the game’s test interface…</div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
@@ -86,6 +86,76 @@
   });
   test('Line-distance helper returns expected adjacent distance',()=>{
    configure();const d=api.getStationDistance('hinksey_pool','abingdon_rd','black');assert(d===1,`Expected distance 1; got ${d}.`);
+  });
+  test('A normal turn advances to the next player exactly once',()=>{
+   configure({players:[{name:'Human',type:'human'},{name:'GA',type:'medium'}]});
+   api.finishTurn();const s=api.snapshot();
+   assert(s.currentIdx===1,`Expected next player index 1; got ${s.currentIdx}.`);
+   assert(s.phase==='ROLL_DIE',`Expected ROLL_DIE phase; got ${s.phase}.`);
+   assert(s.dieRoll===null&&s.reachableMoves.length===0,'Movement state was not cleared at turn end.');
+  });
+  test('An extra turn keeps the current player and consumes the extra-turn flag',()=>{
+   configure({players:[{name:'Human',type:'human',extraTurn:true},{name:'GA',type:'medium'}]});
+   api.finishTurn();const s=api.snapshot();
+   assert(s.currentIdx===0,'Extra turn incorrectly advanced to another player.');
+   assert(s.players[0].extraTurn===false,'Extra-turn flag was not consumed.');
+   assert(s.phase==='ROLL_DIE','Extra turn did not return to ROLL_DIE.');
+  });
+  test('A bot with a missed turn is skipped automatically',()=>{
+   configure({players:[{name:'Human',type:'human'},{name:'GA',type:'medium',skipNextTurn:true,skipNextTurnReason:{cardTitle:'Lecture Clash'}}]});
+   api.finishTurn();const s=api.snapshot();
+   assert(s.currentIdx===0,`Expected play to return to the human after the bot skip; got ${s.currentIdx}.`);
+   assert(s.players[1].skipNextTurn===false,'Bot missed-turn flag was not cleared.');
+   assert(!api.getUIState().turnSkipVisible,'A human-facing missed-turn modal appeared for a bot.');
+  });
+  test('A human missed turn waits for acknowledgement, then advances',()=>{
+   configure({players:[{name:'Human A',type:'human'},{name:'Human B',type:'human',skipNextTurn:true,skipNextTurnReason:{cardTitle:'Lecture Clash'}},{name:'GA',type:'medium'}]});
+   api.finishTurn();
+   assert(api.getUIState().passPhoneVisible,'Pass-and-play privacy curtain was not shown.');
+   api.clickUI('btn-pass-phone-ready');
+   assert(api.getUIState().turnSkipVisible,'Missed-turn reminder was not shown after the privacy curtain.');
+   api.clickUI('btn-turn-skip-ok');const s=api.snapshot();
+   assert(s.currentIdx===2,`Expected next player index 2 after acknowledgement; got ${s.currentIdx}.`);
+   assert(s.players[1].skipNextTurn===false,'Human missed-turn flag was not cleared.');
+   assert(s.phase==='ROLL_DIE','Turn did not resume in ROLL_DIE after acknowledgement.');
+  });
+  test('Asking an AI friend clears stale movement and ends the human turn',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax',souvenirs:[{stationId:'westgate',name:'Test Souvenir'}]},{name:'Fresher',type:'easy'}],dieRoll:4,
+    reachableMoves:[{stationId:'abingdon_rd',lineId:'black',steps:1,path:['carfax','abingdon_rd'],reopenedBlockers:[]}]});
+   api.openDirectFriendChooser(0);assert(api.getUIState().directFriendChooserVisible,'Friend chooser did not open.');
+   api.chooseDirectFriend(1);let s=api.snapshot();
+   assert(s.dieRoll===null&&s.reachableMoves.length===0,'Teleport left the old die roll or movement options active.');
+   assert(api.getUIState().effectSummaryVisible,'Direction outcome summary was not shown.');
+   api.continueEffectSummary();s=api.snapshot();
+   assert(s.currentIdx===1,`Expected turn to advance to AI player; got ${s.currentIdx}.`);
+   assert(s.phase==='ROLL_DIE','Turn did not finish after the direction summary.');
+  });
+  test('A six-based blocker relocation completes the move and turn',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'hinksey_pool'},{name:'GA',type:'medium'}],blockers:['abingdon_rd'],dieRoll:6});
+   const move=api.computeReachableMoves('hinksey_pool','black',1,true).find(m=>m.stationId==='abingdon_rd');
+   assert(!!move,'Expected six-enabled move to the blocked Abingdon Road station.');
+   api.executeConfirmedMove(move);let s=api.snapshot();
+   assert(s.phase==='MOVE_BLOCKER','Move did not enter blocker relocation phase.');
+   api.handleBlockerRelocateTap('carfax');s=api.snapshot();
+   assert(s.blockers.includes('carfax')&&!s.blockers.includes('abingdon_rd'),'Reopened blocker was not relocated.');
+   assert(s.blockerSequence===null,'Blocker sequence did not clear after relocation.');
+   assert(s.currentIdx===1,`Expected turn to advance after relocation; got ${s.currentIdx}.`);
+   assert(s.dieRoll===null&&s.reachableMoves.length===0,'Stale movement state remained after blocker relocation.');
+  });
+  test('Game-over state cannot advance to another turn',()=>{
+   configure({phase:'GAME_OVER',players:[{name:'Winner',type:'human'},{name:'Other',type:'medium'}]});
+   api.finishTurn();const s=api.snapshot();
+   assert(s.phase==='GAME_OVER'&&s.currentIdx===0,'finishTurn changed a completed game.');
+  });
+  test('Reset returns to a clean welcome state',()=>{
+   configure({players:[{name:'Human',type:'human'}],blockers:['carfax'],dieRoll:5,
+    reachableMoves:[{stationId:'abingdon_rd',lineId:'black',steps:1,path:['hinksey_pool','abingdon_rd'],reopenedBlockers:[]}]});
+   api.resetToWelcomeScreen();const s=api.snapshot(),ui=api.getUIState();
+   assert(s.phase==='WELCOME','Reset did not restore WELCOME phase.');
+   assert(s.players.length===0&&s.currentIdx===0,'Reset retained players or turn index.');
+   assert(s.blockers.length===0,'Reset retained blockers.');
+   assert(s.dieRoll===null&&s.reachableMoves.length===0,'Reset retained movement state.');
+   assert(ui.welcomeVisible,'Welcome screen was not displayed after reset.');
   });
  }
 

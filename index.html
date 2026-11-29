@@ -762,7 +762,7 @@
   <!-- APPLICATION SCRIPT & ENGINE                                           -->
   <!-- ===================================================================== -->
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 12";
+    const GAME_BUILD_VERSION = "Engine Audit 13 — Test Harness Fix";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -1878,9 +1878,16 @@
     }
 
 
+    // Remove only short-lived, dynamically-created overlays. Static game modals
+    // must remain in the DOM because turn flow and reset logic reuse them.
+    function clearTransientGameOverlays() {
+      document.querySelectorAll('[data-game-transient-overlay="true"]').forEach(el => el.remove());
+    }
+
     function showHumanEffectSummary(player, message, onContinue) {
       const overlay = document.createElement('div');
       overlay.className = 'fixed inset-0 z-[95] bg-slate-950/70 flex items-center justify-center p-4';
+      overlay.dataset.gameTransientOverlay = 'true';
       overlay.innerHTML = `<div class="w-full max-w-md rounded-2xl border-2 border-[#002147] bg-[#f8f5ee] p-5 shadow-2xl"><h3 class="font-oxford text-lg font-bold text-[#002147] mb-3">Hazard outcome</h3><div class="text-sm leading-relaxed text-slate-800">${message}</div><button type="button" class="mt-5 w-full rounded-xl bg-[#002147] p-3 font-bold text-amber-200">Continue</button></div>`;
       overlay.querySelector('button').addEventListener('click', () => { overlay.remove(); if (onContinue) onContinue(); });
       document.body.appendChild(overlay);
@@ -1889,6 +1896,7 @@
     function openDirectFriendChooser(targetPlayer, others) {
       const overlay = document.createElement('div');
       overlay.className = 'fixed inset-0 z-[90] bg-slate-950/70 flex items-center justify-center p-4';
+      overlay.dataset.gameTransientOverlay = 'true';
       overlay.innerHTML = `<div class="w-full max-w-xs rounded-2xl bg-[#f8f5ee] p-4 shadow-2xl"><h3 class="font-oxford font-bold text-[#002147] mb-1">Ask a friendly player</h3><p class="text-xs text-slate-600 mb-3">Choose who will direct you to a station.</p><div class="space-y-2">${others.map(pl => `<button data-ask-player="${pl.id}" class="w-full text-left rounded-xl border border-slate-200 bg-white p-3 font-bold text-sm">${escapeHTML(pl.name)} <span class="text-xs font-normal text-slate-500">(${pl.type === 'human' ? 'Human' : BOT_PROFILES[pl.type]?.tier || 'Bot'})</span></button>`).join('')}</div></div>`;
       overlay.addEventListener('click', e => {
         const b = e.target.closest('[data-ask-player]');
@@ -2697,6 +2705,13 @@
     }
 
     function maybeTriggerBotTurn() {
+      // Automated tests use the real turn-transition code but suppress autonomous
+      // bot timers so each test remains deterministic and isolated.
+      if (new URLSearchParams(window.location.search).get('test') === '1') {
+        clearTimeout(state.botTimer);
+        state.botTimer = null;
+        return;
+      }
       clearTimeout(state.botTimer);
       const actionGeneration = ++state.botActionGeneration;
       if (state.phase === 'WELCOME' || state.phase === 'GAME_OVER' || state.phase === 'SELECT_DIRECT_STATION' || state.phase === 'SELECT_GRADUATE_STATION' || state.phase === 'SELECT_GDS_BRANCH' || state.phase === 'SELECT_GDS_FRIEND' || state.phase === 'SELECT_FURTHEST_STATION') return;
@@ -2816,6 +2831,7 @@
 
     function renderTelemetryCards() {
       const container = document.getElementById('telemetry-cards-container');
+      if (!container) return;
       if (state.telemetryHistory.length === 0) {
         container.innerHTML = `<div class="bg-white p-3.5 rounded-2xl border border-slate-200 text-slate-500 italic">No AI telemetry recorded yet. Bot turns will generate scrollable heuristic &amp; MCTS cards here.</div>`;
         return;
@@ -3571,14 +3587,48 @@
 
     function resetToWelcomeScreen() {
       clearTimeout(state.botTimer);
+      state.botTimer = null;
       state.botActionGeneration += 1;
-      state.blockerSequence = null;
       state.phase = 'WELCOME';
+      state.players = [];
+      state.currentIdx = 0;
+      state.blockers.clear();
+      state.initialBlockersLeft = [];
+      state.hazardDeck = [];
+      state.hazardDiscard = [];
+      state.dieRoll = null;
+      state.reachableMoves = [];
+      state.pendingMoveOption = null;
+      state.graduateSelection = null;
+      state.gdsSelection = null;
+      state.furthestSelection = null;
+      state.pendingHazard = null;
+      state.pendingBotHazardSummary = null;
+      state.directSelection = null;
+      state.blockerMovesLeft = 0;
+      state.blockerActorId = null;
+      state.blockerSequence = null;
+      state.blockerForbiddenStationId = null;
+      state.pickedUpBlocker = null;
+      state.reopeningFromSix = false;
+      state.afterBlockerCallback = null;
+      state.beaconStationId = null;
+      state.actionLog = [];
+      state.botTurnLogs = [];
       state.telemetryHistory = [];
+      state.finishOrder = [];
+      state.blockerSequenceCounter = 0;
+      state.drawerCollapsed = false;
+      document.getElementById('hud-hazard-count').textContent = '0';
+      const actionLogList = document.getElementById('action-log-list');
+      if (actionLogList) actionLogList.innerHTML = '';
+      clearTransientGameOverlays();
+      ['modal-settings','modal-victory','modal-pass-phone','modal-turn-skip',
+       'modal-confirm-move','modal-switch-line','modal-hazard','modal-bot-summary',
+       'modal-direct-player','modal-player-inspector','modal-souvenir-detail']
+        .forEach(id => document.getElementById(id)?.classList.add('hidden'));
       renderTelemetryCards();
-      document.getElementById('modal-settings').classList.add('hidden');
-      document.getElementById('modal-victory').classList.add('hidden');
-      document.getElementById('modal-welcome').classList.remove('hidden');
+      document.getElementById('modal-welcome')?.classList.remove('hidden');
     }
 
     document.getElementById('btn-return-welcome').addEventListener('click', resetToWelcomeScreen);
@@ -3606,6 +3656,11 @@
         }),
         configure: config => {
           clearTimeout(state.botTimer);
+          state.botTimer = null;
+          clearTransientGameOverlays();
+          ['modal-victory','modal-pass-phone','modal-turn-skip','modal-confirm-move',
+           'modal-switch-line','modal-hazard','modal-bot-summary','modal-direct-player',
+           'modal-player-inspector','modal-souvenir-detail'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
           state.phase = config.phase || 'ROLL_DIE';
           state.players = (config.players || []).map((p, i) => ({
             id: p.id ?? i, name: p.name || `Test Player ${i + 1}`, type: p.type || 'human',
@@ -3620,7 +3675,7 @@
           state.blockers = new Set(config.blockers || []);
           state.blockerForbiddenStationId = config.blockerForbiddenStationId || null;
           state.dieRoll = config.dieRoll ?? null;
-          state.reachableMoves = [];
+          state.reachableMoves = (config.reachableMoves || []).map(m => ({ ...m, path: [...(m.path || [])], reopenedBlockers: [...(m.reopenedBlockers || [])] }));
           state.pendingMoveOption = null;
           state.directSelection = null;
           state.blockerMovesLeft = 0;
@@ -3628,12 +3683,18 @@
           state.blockerSequence = null;
           state.pickedUpBlocker = null;
           state.actionLog = [];
+          state.botTurnLogs = [];
           state.finishOrder = [];
+          state.afterBlockerCallback = null;
+          state.reopeningFromSix = false;
+          state.pickedUpBlocker = null;
           return { phase: state.phase, currentIdx: state.currentIdx, players: state.players.length, blockers: [...state.blockers] };
         },
         snapshot: () => ({
           phase: state.phase, currentIdx: state.currentIdx,
           players: state.players.map(clonePlayer), blockers: [...state.blockers],
+          blockerSequence: state.blockerSequence ? { ...state.blockerSequence, pendingBlockers: [...state.blockerSequence.pendingBlockers], movedPairs: [...state.blockerSequence.movedPairs] } : null,
+          hazardDeckCount: state.hazardDeck.length, hazardDiscardCount: state.hazardDiscard.length,
           dieRoll: state.dieRoll, reachableMoves: state.reachableMoves.map(m => ({ ...m, path: [...m.path] }))
         }),
         isLegalBlockerDestination,
@@ -3648,7 +3709,36 @@
             for (const next of ADJACENCY[lineId]?.get(id) || []) if (!seen.has(next)) { seen.add(next); queue.push([next, d + 1]); }
           }
           return null;
-        }
+        },
+        finishTurn: () => finishTurn(),
+        openDirectFriendChooser: targetPlayerId => {
+          const target = state.players.find(pl => pl.id === targetPlayerId);
+          if (!target) throw new Error(`No player with id ${targetPlayerId}.`);
+          openDirectFriendChooser(target, state.players.filter(pl => pl.id !== targetPlayerId));
+        },
+        executeConfirmedMove: option => executeConfirmedMove({ ...option, path: [...(option.path || [])], reopenedBlockers: [...(option.reopenedBlockers || [])] }),
+        handleBlockerRelocateTap: stationId => handleBlockerRelocateTap(stationId),
+        resetToWelcomeScreen: () => resetToWelcomeScreen(),
+        clickUI: id => { const el = document.getElementById(id); if (!el) throw new Error(`UI control not found: ${id}`); el.click(); },
+        chooseDirectFriend: playerId => {
+          const el = document.querySelector(`[data-ask-player="${Number(playerId)}"]`);
+          if (!el) throw new Error(`Friend choice ${playerId} was not rendered.`);
+          el.click();
+        },
+        continueEffectSummary: () => {
+          const overlay = [...document.querySelectorAll('body > .fixed.inset-0')].find(el => el.querySelector('h3')?.textContent === 'Hazard outcome');
+          const button = overlay?.querySelector('button');
+          if (!button) throw new Error('Hazard outcome Continue button was not found.');
+          button.click();
+        },
+        getUIState: () => ({
+          passPhoneVisible: !document.getElementById('modal-pass-phone').classList.contains('hidden'),
+          turnSkipVisible: !document.getElementById('modal-turn-skip').classList.contains('hidden'),
+          victoryVisible: !document.getElementById('modal-victory').classList.contains('hidden'),
+          welcomeVisible: !document.getElementById('modal-welcome').classList.contains('hidden'),
+          effectSummaryVisible: [...document.querySelectorAll('body > .fixed.inset-0')].some(el => el.querySelector('h3')?.textContent === 'Hazard outcome'),
+          directFriendChooserVisible: [...document.querySelectorAll('body > .fixed.inset-0')].some(el => el.querySelector('h3')?.textContent === 'Ask a friendly player')
+        })
       });
     }
 

@@ -1,18 +1,21 @@
-THE OXFORD GAME — TEST BUNDLE
+THE OXFORD GAME — AUTOMATED TESTING BUNDLE (PHASE 2 REPAIR)
 
 Files
-- index.html: playable game, with a guarded developer test interface.
-- tests.html: separate automated test runner.
+- index.html: playable game with a guarded developer test interface (?test=1)
+- tests.html: separate automated test runner
 
-How to use
+Run
 1. Keep index.html and tests.html in the same folder.
-2. Open tests.html in a modern browser.
-3. Press “Run all tests”.
-4. Review PASS/FAIL results and any failure details.
-5. Open index.html normally to play; the test interface is not enabled in normal play.
+2. Serve the folder from the same web origin (for example, your GitHub Pages site),
+   or open tests.html in a browser that permits local iframe access.
+3. Press “Run all tests”. The runner includes 22 checks.
 
-Notes
-- The test runner currently checks board data, route references, hazard-deck totals, blocker restrictions, zero-step movement, blocked movement, six-based blocker reopening and line distance.
-- These are the first deterministic regression tests, not a complete verification of all game behaviour. Turn sequencing, hazards, teleport flows, victory and full browser interaction remain to be covered in later packs.
-- Keep the filename index.html unless you also update the iframe src in tests.html.
-- The game’s internal build label has been left unchanged; the uploaded source was accepted as the intended latest build despite that label.
+What was fixed in this revision
+The previous test setup removed every body-level fixed overlay when configuring
+scenarios. That also deleted permanent game modal elements which the turn-flow
+logic needs, causing null classList errors. The game now marks only dynamically
+created temporary overlays and clears only those. Permanent modals remain in the
+DOM and are hidden/reused normally. Reset uses the same safe cleanup approach.
+
+The test interface is only exposed when the game URL includes ?test=1.
+It is not exposed during ordinary play.
