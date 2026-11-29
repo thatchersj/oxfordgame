@@ -1,21 +1,21 @@
-THE OXFORD GAME — AUTOMATED TESTING BUNDLE (PHASE 2 REPAIR)
+THE OXFORD GAME — TESTING PHASE 3.1
 
-Files
-- index.html: playable game with a guarded developer test interface (?test=1)
+Files:
+- index.html: playable game with a guarded test interface (?test=1)
 - tests.html: separate automated test runner
 
-Run
-1. Keep index.html and tests.html in the same folder.
-2. Serve the folder from the same web origin (for example, your GitHub Pages site),
-   or open tests.html in a browser that permits local iframe access.
-3. Press “Run all tests”. The runner includes 22 checks.
+Keep both files in the same folder. Open tests.html in a modern browser.
+For best clipboard support, serve both files from the same origin (e.g. GitHub
+Pages or a local web server). The runner uses a hidden iframe to load index.html.
 
-What was fixed in this revision
-The previous test setup removed every body-level fixed overlay when configuring
-scenarios. That also deleted permanent game modal elements which the turn-flow
-logic needs, causing null classList errors. The game now marks only dynamically
-created temporary overlays and clears only those. Permanent modals remain in the
-DOM and are hidden/reused normally. Reset uses the same safe cleanup approach.
+Click "Run all tests" to run the cumulative 30-test suite.
+Click "Copy test report" to copy the latest complete results, build version,
+browser details and failure messages. Paste that report into your ChatGPT
+conversation when reporting results.
 
-The test interface is only exposed when the game URL includes ?test=1.
-It is not exposed during ordinary play.
+Phase 3.1 corrects the Extra Turn assertion to match the game flow: the hazard sets the flag, finishTurn immediately consumes it to grant the same player another roll, and finishing that extra turn advances to the next player. Phase 3 adds deterministic checks for Hazard effects. Some interactive human
+choices are tested up to the point where the game presents the choice; the
+full choice sequences remain candidates for later browser interaction tests.
+
+The suite is a development aid, not proof that every gameplay combination is
+bug-free. Please report any failed test and any unexpected gameplay behaviour.

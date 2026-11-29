@@ -9,7 +9,7 @@
 <body><main class="wrap">
 <h1>The Oxford Game — Automated Test Runner</h1>
 <div class="muted">A separate developer tool. It loads the game in a hidden frame and checks deterministic board, rules and turn-flow behaviour. It does not start or alter a normal game.</div>
-<div class="toolbar"><button id="run">Run all tests</button><button id="rerun" class="secondary">Run failed tests again</button><button id="clear" class="secondary">Clear results</button></div>
+<div class="toolbar"><button id="run">Run all tests</button><button id="rerun" class="secondary">Run failed tests again</button><button id="clear" class="secondary">Clear results</button><button id="copy" class="secondary">Copy test report</button></div>
 <div id="status">Loading the game’s test interface…</div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file beside <b>index.html</b>. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
@@ -29,6 +29,28 @@
  });
  $('run').disabled=true; $('rerun').disabled=true;
 
+ $('copy').addEventListener('click', async()=>{
+   const pass=lastResults.filter(r=>r.pass).length, fail=lastResults.filter(r=>!r.pass).length;
+   const report=[
+     'THE OXFORD GAME — TEST REPORT',
+     `Game build: ${api?.version||'unknown'}`,
+     'Test suite: Phase 3.1 (cumulative regression)',
+     `Timestamp: ${new Date().toISOString()}`,
+     `Browser: ${navigator.userAgent}`,
+     `Results: ${lastResults.length} tests; ${pass} passed; ${fail} failed`,
+     '',
+     ...lastResults.map(r=>`${r.pass?'PASS':'FAIL'} ${r.test.name}${r.pass?'':`\\n  ${r.message}`}`)
+   ].join('\\n');
+   try {
+     if(navigator.clipboard?.writeText) await navigator.clipboard.writeText(report);
+     else {
+       const area=document.createElement('textarea');area.value=report;area.style.position='fixed';area.style.opacity='0';
+       document.body.append(area);area.select();const ok=document.execCommand('copy');area.remove();
+       if(!ok)throw new Error('Clipboard copy was not permitted by this browser.');
+     }
+     $('status').textContent='Test report copied. Paste it into your ChatGPT conversation.';
+   } catch(e) { $('status').textContent='Could not copy automatically: '+e.message+' — select and copy the results manually.'; }
+ });
  function defineTests(){
   const board=api.getBoard();
   test('Board contains 158 uniquely identified stations',()=>{
@@ -156,6 +178,54 @@
    assert(s.blockers.length===0,'Reset retained blockers.');
    assert(s.dieRoll===null&&s.reachableMoves.length===0,'Reset retained movement state.');
    assert(ui.welcomeVisible,'Welcome screen was not displayed after reset.');
+  });
+  test('Extra Turn hazard grants and consumes an extra turn',()=>{
+   configure({players:[{name:'Human',type:'human'},{name:'GA',type:'medium'}]});
+   api.resolveHazardForTest('EXTRA_TURN');const afterHazard=api.snapshot();
+   assert(afterHazard.currentIdx===0,'EXTRA_TURN advanced away from the drawing player.');
+   assert(afterHazard.phase==='ROLL_DIE','EXTRA_TURN did not return the same player to the roll phase.');
+   assert(afterHazard.players[0].extraTurn===false,'The extra-turn flag was not consumed by finishTurn.');
+   api.finishTurn();const afterExtraTurn=api.snapshot();
+   assert(afterExtraTurn.currentIdx===1,'Finishing the granted extra turn did not advance to the next player.');
+  });
+  test('Miss-a-turn hazard schedules the penalty for the next turn',()=>{
+   configure({players:[{name:'Human',type:'human'},{name:'GA',type:'medium'}]});
+   api.resolveHazardForTest('MISS_TURN');const s=api.snapshot();
+   assert(s.currentIdx===1,'MISS_TURN did not finish the drawing player turn.');
+   assert(s.players[0].skipNextTurn===true,'MISS_TURN did not schedule a missed turn.');
+   assert(s.players[0].skipNextTurnReason?.cardTitle,'Missed-turn reason was not retained.');
+  });
+  test('Freshers’ Flu sends the player to Jericho and schedules a missed turn',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'GA',type:'medium'}]});
+   api.resolveHazardForTest('GOTO_JERICHO_SKIP');const s=api.snapshot();
+   assert(s.players[0].stationId==='jericho_health',`Expected Jericho Health Centre; got ${s.players[0].stationId}.`);
+   assert(s.players[0].skipNextTurn===true,'Freshers’ Flu did not schedule the missed turn.');
+  });
+  test('Essay Crisis teleports the player to the Bodleian',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'GA',type:'medium'}]});
+   api.resolveHazardForTest('GOTO_BODLEIAN');const s=api.snapshot();
+   assert(s.players[0].stationId==='bodleian',`Expected Bodleian; got ${s.players[0].stationId}.`);
+  });
+  test('Summer Eights sends every player to Boathouse Island',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'GA',type:'medium',stationId:'hinksey_pool'}]});
+   api.resolveHazardForTest('ALL_BOATHOUSE');const s=api.snapshot();
+   assert(s.players.every(p=>p.stationId==='boathouse_island'),'Not all players were moved to Boathouse Island.');
+  });
+  test('Oxford Graduate gives a human free station selection',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'GA',type:'medium'}]});
+   api.resolveHazardForTest('GOTO_ANYWHERE');const s=api.snapshot();
+   assert(s.phase==='SELECT_GRADUATE_STATION',`Expected SELECT_GRADUATE_STATION; got ${s.phase}.`);
+  });
+  test('G&D hazard opens branch selection for a human',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'GA',type:'medium'}]});
+   api.resolveHazardForTest('GOTO_GDS_FRIEND');const s=api.snapshot();
+   assert(s.phase==='SELECT_GDS_BRANCH',`Expected SELECT_GDS_BRANCH; got ${s.phase}.`);
+  });
+  test('Blocker-moving hazard with no blockers safely ends the turn',()=>{
+   configure({players:[{name:'Human',type:'human'},{name:'GA',type:'medium'}],blockers:[]});
+   api.resolveHazardForTest('MOVE_ONE_BLOCKER');const s=api.snapshot();
+   assert(s.currentIdx===1,`Expected turn to advance to player 2; got ${s.currentIdx}.`);
+   assert(s.phase==='ROLL_DIE','No-blocker hazard did not return to normal turn phase.');
   });
  }
 

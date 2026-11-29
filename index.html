@@ -3677,6 +3677,10 @@
           state.dieRoll = config.dieRoll ?? null;
           state.reachableMoves = (config.reachableMoves || []).map(m => ({ ...m, path: [...(m.path || [])], reopenedBlockers: [...(m.reopenedBlockers || [])] }));
           state.pendingMoveOption = null;
+          state.pendingHazard = null;
+          state.graduateSelection = null;
+          state.gdsSelection = null;
+          state.furthestSelection = null;
           state.directSelection = null;
           state.blockerMovesLeft = 0;
           state.blockerActorId = null;
@@ -3711,6 +3715,13 @@
           return null;
         },
         finishTurn: () => finishTurn(),
+        resolveHazardForTest: effectId => {
+          const card = HAZARD_CARDS.find(c => c.effect === effectId);
+          if (!card) throw new Error(`Unknown hazard effect: ${effectId}`);
+          state.pendingHazard = { ...card };
+          resolveHazardCard();
+          return { phase: state.phase, pendingHazard: state.pendingHazard };
+        },
         openDirectFriendChooser: targetPlayerId => {
           const target = state.players.find(pl => pl.id === targetPlayerId);
           if (!target) throw new Error(`No player with id ${targetPlayerId}.`);
