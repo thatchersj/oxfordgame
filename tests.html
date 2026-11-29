@@ -35,7 +35,7 @@
    const report=[
      'THE OXFORD GAME — TEST REPORT',
      `Game build: ${api?.version||'unknown'}`,
-     'Test suite: Phase 7 regression tests (AI diagnostics are separate)',
+     'Test suite: Phase 8 regression tests (AI diagnostics are separate)',
      `Timestamp: ${new Date().toISOString()}`,
      `Browser: ${navigator.userAgent}`,
      `Results: ${lastResults.length} tests; ${pass} passed; ${fail} failed`,
@@ -55,7 +55,7 @@
  $('download-ai').addEventListener('click',()=>{
    if(!diagnosticsReport){$('diag-status').textContent='Pending — the full report is not ready yet.';return;}
    const blob=new Blob([JSON.stringify(diagnosticsReport,null,2)],{type:'application/json'});
-   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-phase7-full-ai-diagnostics.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-phase8-full-ai-diagnostics.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
  });
  function defineTests(){
   const board=api.getBoard();
@@ -539,9 +539,11 @@
    const games=await dapi.runAIFullGameBatchForTest({gamesPerTier:10,maxTurns:360,seed:20261129});
    if(games.length!==10)throw new Error(`Expected 10 complete three-tier races; got ${games.length}.`);
    const tiers=['easy','medium','hard'],summary={};
-   for(const tier of tiers){const rows=games.map(g=>({...g,player:g.players.find(p=>p.tier===tier)}));if(!rows.every(g=>!!g.player))throw new Error(`${tier} is missing from one or more races.`);summary[tier]={games:rows.length,wins:rows.filter(g=>g.winner===tier).length,completed:rows.filter(g=>g.player.finished).length,unfinished:rows.filter(g=>!g.player.finished).length,averageTurns:Math.round(rows.reduce((n,g)=>n+g.player.turns,0)/rows.length*10)/10,averageSouvenirs:Math.round(rows.reduce((n,g)=>n+g.player.souvenirs,0)/rows.length*100)/100,averageHazards:Math.round(rows.reduce((n,g)=>n+g.player.hazards,0)/rows.length*10)/10,averageSkippedTurns:Math.round(rows.reduce((n,g)=>n+g.player.skippedTurns,0)/rows.length*10)/10};}
-   diagnosticsReport={suite:'Phase 7 full AI diagnostics',gameBuild:dapi.version,createdAt:new Date().toISOString(),decisionDiagnostics:{method:'Controlled identical positions evaluated through the production selector. Candidate scores, objective distances, recent-station history and blocker positions captured. No AI weights, rollouts or strategy changed.',records,scenarioSummaries:scenarios},fullGameSimulations:{seed:20261129,gamesPerTier:10,turnLimit:360,method:'Ten head-to-head three-player races, one Easy, one Medium and one Hard bot per race; seeded dice and hazard deck. Diagnostic results, not a human win-rate prediction.',summary,games}};
-   $('download-ai').disabled=false;$('diag-status').textContent='Ready — full diagnostics report is complete.';$('diag-detail').textContent=`Captured ${records.length} controlled decision records and completed ${games.length} full-game races. Download the combined JSON report.`;
+   for(const tier of tiers){const rows=games.map(g=>({...g,player:g.players.find(p=>p.tier===tier)}));if(!rows.every(g=>!!g.player))throw new Error(`${tier} is missing from one or more races.`);const seatDistribution={1:rows.filter(g=>g.player.seat===1).length,2:rows.filter(g=>g.player.seat===2).length,3:rows.filter(g=>g.player.seat===3).length};summary[tier]={games:rows.length,wins:rows.filter(g=>g.winner===tier).length,completed:rows.filter(g=>g.player.finished).length,unfinished:rows.filter(g=>!g.player.finished).length,averageTurns:Math.round(rows.reduce((n,g)=>n+g.player.turns,0)/rows.length*10)/10,averageSouvenirs:Math.round(rows.reduce((n,g)=>n+g.player.souvenirs,0)/rows.length*100)/100,averageHazards:Math.round(rows.reduce((n,g)=>n+g.player.hazards,0)/rows.length*10)/10,averageSkippedTurns:Math.round(rows.reduce((n,g)=>n+g.player.skippedTurns,0)/rows.length*10)/10,seatDistribution};}
+   const hardRows=games.map(g=>g.hardEndgameTrace);
+   const hardTraceSummary={hardDecisionCount:games.reduce((n,g)=>n+g.hardDecisionTrace.filter(x=>!x.event).length,0),sixthSouvenirEvents:hardRows.filter(x=>x.sixthSouvenirEvent).length,hardPlayersReachingSixSouvenirs:games.filter(g=>g.players.find(p=>p.tier==='hard').remaining===0).length,postSixthDecisionCount:hardRows.reduce((n,x)=>n+x.decisionCountAfterSixth,0),hardPlayersReturningToSheldonian:hardRows.filter(x=>x.finishedAtSheldonian).length};
+   diagnosticsReport={suite:'Phase 8 full AI diagnostics',gameBuild:dapi.version,createdAt:new Date().toISOString(),decisionDiagnostics:{method:'Controlled identical positions evaluated through the production selector. Candidate scores, objective distances, recent-station history, blocker positions and selected-candidate MCTS rollout summaries captured. No AI weights, rollout counts, rollout rules or strategy changed.',records,scenarioSummaries:scenarios},fullGameSimulations:{seed:20261129,gamesPerTier:10,turnLimit:360,seatRotation:'Tier order rotates by one seat each game; each tier occupies seats 1, 2 and 3 across the ten races (distribution included per tier). Souvenir target sets remain attached to their tier.',method:'Ten head-to-head three-player races, one Easy, one Medium and one Hard bot per race; seeded dice and hazard deck. Hard decision traces record active target, target distance, chosen move, sixth-Souvenir transition, and post-sixth decisions. Selected MCTS candidate includes its existing five-step rollout prediction summary, compared with the actual immediate move outcome. Diagnostic results, not a human win-rate prediction.',summary,hardTraceSummary,games}};
+   $('download-ai').disabled=false;$('diag-status').textContent='Ready — full diagnostics report is complete.';$('diag-detail').textContent=`Captured ${records.length} controlled decision records and ${hardTraceSummary.hardDecisionCount} Hard turn decisions across ${games.length} rotated-seat races. Download the combined JSON report.`;
   }catch(e){$('diag-status').textContent='Failed — diagnostics did not complete.';$('diag-detail').textContent=e?.message||String(e);}
   finally{diagnosticsRunning=false;$('diagnostics').disabled=false;}
  }
