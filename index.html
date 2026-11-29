@@ -471,7 +471,7 @@
         <div class="flex items-center gap-2">
           <span class="text-xl">⚠️</span>
           <div>
-            <div class="text-[10px] font-bold uppercase tracking-widest text-amber-200">Oxford Hazard Card</div>
+            <div id="hazard-audience" class="text-[10px] font-bold uppercase tracking-widest text-amber-200">Oxford Hazard Card</div>
             <h3 id="hazard-title" class="font-oxford font-extrabold text-lg leading-tight">FRESHERS' FLU</h3>
           </div>
         </div>
@@ -762,6 +762,7 @@
   <!-- APPLICATION SCRIPT & ENGINE                                           -->
   <!-- ===================================================================== -->
   <script>
+    const GAME_BUILD_VERSION = "Engine Audit 12";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -2213,12 +2214,19 @@
       };
 
       if (finishedPlayer.type !== 'human' && state.botTurnLogs.length > 0) {
-        const logsCopy = [...state.botTurnLogs];
+        let logsCopy = [...state.botTurnLogs];
         state.botTurnLogs = [];
         const isHazardResolution = state.pendingBotHazardSummary?.playerId === finishedPlayer.id;
-        if (isHazardResolution) state.pendingBotHazardSummary = null;
+        if (isHazardResolution) {
+          state.pendingBotHazardSummary = null;
+          // The Hazard popup already explains routine/self-contained effects.
+          // Only show an outcome summary when the result adds new information:
+          // blocker relocations, a chosen/directed destination, or a G&D's trip.
+          const additionalOutcome = /(Blocker Capture|moved blocker|moved a blocker|rearranged .*blocker|Reopened blocker|directed to <strong>|directed by <strong>|went for ice-cream|chose to travel directly|rushed back .* to <strong>)/i;
+          logsCopy = logsCopy.filter(line => additionalOutcome.test(line));
+        }
 
-        if (settings.botConfirm) {
+        if (settings.botConfirm && logsCopy.length > 0) {
           showBotSummaryStage(finishedPlayer, logsCopy, advanceToNextPlayer);
           return;
         }
@@ -2297,47 +2305,73 @@
     }
 
     function runMCTSRollout(player, opt, rollouts) {
+      // Evaluate progress against every remaining Souvenir (or the Sheldonian
+      // endgame objective). Do not clamp scores into a narrow band: doing so
+      // made unrelated moves tie at 0.05 and the first option (often staying
+      // put) won every tie.
       const targets = playerObjectives(player);
-      if (targets.includes(opt.stationId)) return 0.99;
+      const currentBest = Math.min(...targets.map(t => blockerAwareDist(player.stationId, t, player.currentLine)));
+      const candidateBest = Math.min(...targets.map(t => blockerAwareDist(opt.stationId, t, opt.lineId)));
+      const immediateProgress = currentBest - candidateBest;
+      const repeatCount = (player.recentStations || []).filter(sid => sid === opt.stationId).length;
+      const isStay = opt.stationId === player.stationId;
       const { pathObstructed, hazardUtility } = analyzeBlockerObstruction(player);
-      const recent = player.recentStations || [];
-      const repeatCount = recent.filter(sid => sid === opt.stationId).length;
-      const initialBlockerDist = Math.min(...targets.map(t => blockerAwareDist(opt.stationId, t, opt.lineId)));
-      const initialRawDist = Math.min(...targets.map(t => graphDist(opt.stationId, t, opt.lineId)));
-      const blockerDetourPenalty = initialBlockerDist - initialRawDist;
+      const isInterchange = STATION_MAP.get(opt.stationId)?.interchange;
 
       let total = 0;
       for (let r = 0; r < rollouts; r++) {
         let sId = opt.stationId;
         let lId = opt.lineId;
         let rem = [...targets];
-        let turn = 0;
-        while (turn < 4 && rem.length > 0) {
-          turn++;
-          const d = 1 + Math.floor(Math.random() * 6);
-          const moves = computeReachableMoves(sId, lId, d, d === 6);
-          if (!moves.length) break;
-          let chosen = moves[0];
-          let bestDist = Infinity;
-          for (const m of moves) {
-            if (rem.includes(m.stationId)) { chosen = m; bestDist = 0; break; }
-            const minD = Math.min(...rem.map(t => graphDist(m.stationId, t, m.lineId)));
-            if (minD < bestDist) { bestDist = minD; chosen = m; }
+        let rolloutScore = 0;
+        let previousDistance = Math.min(...rem.map(t => graphDist(sId, t, lId)));
+
+        for (let turn = 0; turn < 5 && rem.length > 0; turn++) {
+          const die = 1 + Math.floor(Math.random() * 6);
+          const options = computeReachableMoves(sId, lId, die, die === 6);
+          if (!options.length) break;
+
+          let chosen = options[0];
+          let chosenScore = -Infinity;
+          for (const move of options) {
+            const hit = rem.includes(move.stationId);
+            const d = hit ? 0 : Math.min(...rem.map(t => graphDist(move.stationId, t, move.lineId)));
+            const progress = previousDistance - d;
+            // Prefer useful forward progress; only prefer staying when it
+            // changes line at an interchange or no productive move exists.
+            const score = (hit ? 100 : progress * 8 - d)
+              + (move.steps > 0 ? 0.15 : 0)
+              - ((player.recentStations || []).includes(move.stationId) ? 1.5 : 0);
+            if (score > chosenScore) { chosenScore = score; chosen = move; }
           }
+
+          const oldDistance = previousDistance;
           sId = chosen.stationId;
           lId = chosen.lineId;
-          if (rem.includes(sId)) rem = rem.filter(x => x !== sId);
+          if (rem.includes(sId)) {
+            rem = rem.filter(t => t !== sId);
+            rolloutScore += 42;
+          } else {
+            const nextDistance = Math.min(...rem.map(t => graphDist(sId, t, lId)));
+            rolloutScore += (oldDistance - nextDistance) * 5;
+            previousDistance = nextDistance;
+          }
         }
-        const done = targets.length - rem.length;
-        const leftD = rem.length ? Math.min(...rem.map(t => graphDist(sId, t, lId))) : 0;
-        total += done * 25 - leftD;
+
+        const remainingDistance = rem.length ? Math.min(...rem.map(t => graphDist(sId, t, lId))) : 0;
+        total += rolloutScore - rem.length * 8 - remainingDistance * 1.5;
       }
-      const isInterchange = STATION_MAP.get(opt.stationId)?.interchange;
-      const hazardSearchBonus = (pathObstructed && isInterchange) ? (14 * hazardUtility) : 0;
-      const reopenBonus = (opt.reopenedBlockers?.length || 0) * 18;
-      const oscillationPenalty = repeatCount * 8;
-      const adjusted = (total / rollouts) - blockerDetourPenalty * 1.15 + hazardSearchBonus + reopenBonus - oscillationPenalty;
-      return Math.max(0.05, Math.min(0.98, 0.5 + adjusted / 45));
+
+      const blockerDetour = candidateBest - Math.min(...targets.map(t => graphDist(opt.stationId, t, opt.lineId)));
+      const hazardSearchBonus = (pathObstructed && isInterchange) ? (4 * hazardUtility) : 0;
+      const reopenBonus = (opt.reopenedBlockers?.length || 0) * 7;
+      const repeatPenalty = repeatCount * 5;
+      const stayPenalty = isStay ? 3 : 0;
+      return (total / Math.max(1, rollouts))
+        + immediateProgress * 14
+        - blockerDetour * 3
+        + hazardSearchBonus + reopenBonus
+        - repeatPenalty - stayPenalty;
     }
 
     function handleRollDie() {
@@ -2598,6 +2632,10 @@
     };
 
     function openHazardModal(card) {
+      const hazardOwner = activePlayer();
+      document.getElementById('hazard-audience').textContent = hazardOwner?.type !== 'human'
+        ? `${hazardOwner.name} — Hazard Card`
+        : 'Oxford Hazard Card';
       document.getElementById('hazard-title').textContent = card.title;
       document.getElementById('hazard-desc').textContent = card.desc;
       document.getElementById('hazard-count-badge').textContent = `×${card.count}`;
@@ -2708,7 +2746,11 @@
               const repeatPenalty = recent.filter(sid => sid === opt.stationId).length * 7.5;
               sc = hit + minD * profile.weights.dist + interBonus + reopenBonus - repeatPenalty + (Math.random() - 0.5) * 2 * profile.noise;
             }
-            if (sc > bestScore) { bestScore = sc; bestOpt = opt; }
+            if (sc > bestScore + 0.0001 ||
+                (Math.abs(sc - bestScore) <= 0.0001 && opt.steps > (bestOpt?.steps || 0))) {
+              bestScore = sc;
+              bestOpt = opt;
+            }
           });
 
           const cardEntry = {
@@ -3461,7 +3503,7 @@
       const diagnostics = {
         exportType: 'Oxford Game full match diagnostics',
         exportedAt: new Date().toISOString(),
-        gameVersion: 'Engine Audit 4',
+        gameVersion: GAME_BUILD_VERSION,
         phase: state.phase,
         currentPlayerIndex: state.currentIdx,
         dieRoll: state.dieRoll,
