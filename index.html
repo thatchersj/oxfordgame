@@ -3585,6 +3585,73 @@
     document.getElementById('btn-play-again').addEventListener('click', resetToWelcomeScreen);
     document.getElementById('btn-close-inspector').addEventListener('click', () => { document.getElementById('modal-player-inspector').classList.add('hidden'); });
 
+    // Developer-only test seam. It is unavailable unless the page is opened
+    // with ?test=1, and exposes read-only board data plus controlled scenarios.
+    if (new URLSearchParams(window.location.search).get('test') === '1') {
+      const clonePlayer = p => ({
+        id: p.id, name: p.name, type: p.type, stationId: p.stationId,
+        currentLine: p.currentLine, previousLine: p.previousLine,
+        souvenirs: p.souvenirs.map(s => ({ ...s })),
+        recentStations: [...(p.recentStations || [])],
+        skipNextTurn: !!p.skipNextTurn, skipNextTurnReason: p.skipNextTurnReason || null,
+        extraTurn: !!p.extraTurn
+      });
+      window.OxfordGameTest = Object.freeze({
+        version: GAME_BUILD_VERSION,
+        getBoard: () => ({
+          stations: STATIONS.map(s => ({ id: s.id, name: s.name, type: s.type, lines: [...s.lines] })),
+          lines: Object.keys(LINES),
+          routes: Object.fromEntries(Object.entries(LINE_ROUTES).map(([k, v]) => [k, v.map(branch => [...branch])])),
+          hazardCards: HAZARD_CARDS.map(c => ({ id: c.id, count: c.count, effect: c.effect }))
+        }),
+        configure: config => {
+          clearTimeout(state.botTimer);
+          state.phase = config.phase || 'ROLL_DIE';
+          state.players = (config.players || []).map((p, i) => ({
+            id: p.id ?? i, name: p.name || `Test Player ${i + 1}`, type: p.type || 'human',
+            color: PLAYER_PALETTE[i % PLAYER_PALETTE.length], stationId: p.stationId || 'sheldonian',
+            currentLine: p.currentLine ?? null, previousLine: p.previousLine ?? null,
+            souvenirs: (p.souvenirs || []).map(s => ({ visited: false, lines: [], ...s })),
+            recentStations: p.recentStations || [p.stationId || 'sheldonian'],
+            skipNextTurn: !!p.skipNextTurn, skipNextTurnReason: p.skipNextTurnReason || null,
+            extraTurn: !!p.extraTurn
+          }));
+          state.currentIdx = config.currentIdx || 0;
+          state.blockers = new Set(config.blockers || []);
+          state.blockerForbiddenStationId = config.blockerForbiddenStationId || null;
+          state.dieRoll = config.dieRoll ?? null;
+          state.reachableMoves = [];
+          state.pendingMoveOption = null;
+          state.directSelection = null;
+          state.blockerMovesLeft = 0;
+          state.blockerActorId = null;
+          state.blockerSequence = null;
+          state.pickedUpBlocker = null;
+          state.actionLog = [];
+          state.finishOrder = [];
+          return { phase: state.phase, currentIdx: state.currentIdx, players: state.players.length, blockers: [...state.blockers] };
+        },
+        snapshot: () => ({
+          phase: state.phase, currentIdx: state.currentIdx,
+          players: state.players.map(clonePlayer), blockers: [...state.blockers],
+          dieRoll: state.dieRoll, reachableMoves: state.reachableMoves.map(m => ({ ...m, path: [...m.path] }))
+        }),
+        isLegalBlockerDestination,
+        computeReachableMoves: (stationId, currentLine, steps, canReopenOnSix = false) =>
+          computeReachableMoves(stationId, currentLine, steps, canReopenOnSix).map(m => ({ ...m, path: [...m.path] })),
+        getStationDistance: (startId, targetId, lineId) => {
+          if (!STATION_MAP.has(startId) || !STATION_MAP.has(targetId)) return null;
+          const queue = [[startId, 0]], seen = new Set([startId]);
+          while (queue.length) {
+            const [id, d] = queue.shift();
+            if (id === targetId) return d;
+            for (const next of ADJACENCY[lineId]?.get(id) || []) if (!seen.has(next)) { seen.add(next); queue.push([next, d + 1]); }
+          }
+          return null;
+        }
+      });
+    }
+
     window.onload = function () {
       renderWelcomeRoster();
       renderMap();

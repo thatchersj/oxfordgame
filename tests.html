@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Oxford Game — Test Runner</title>
+<style>
+:root{color-scheme:light}*{box-sizing:border-box}body{font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;background:#f3f5f8;color:#172033}.wrap{max-width:900px;margin:0 auto;padding:24px 16px 48px}h1{font-size:1.6rem;margin:0 0 6px}.muted{color:#5d6879}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}button{border:0;border-radius:8px;background:#002147;color:white;padding:11px 16px;font-weight:650;cursor:pointer}button.secondary{background:#e2e8f0;color:#172033}button:disabled{opacity:.5;cursor:wait}.panel{background:white;border:1px solid #dce2ea;border-radius:12px;padding:16px;margin:14px 0}.summary{display:flex;gap:18px;flex-wrap:wrap;font-weight:700}.result{padding:11px 0;border-top:1px solid #e8edf2}.pass{color:#087443}.fail{color:#b42318}.tag{font-size:12px;font-weight:800;letter-spacing:.04em;margin-right:8px}.detail{color:#596579;font-size:13px;margin:3px 0 0 27px}#game-frame{position:absolute;width:1px;height:1px;left:-10000px;border:0}#status{padding:10px 12px;background:#e8eef6;border-radius:8px;color:#24364d}.foot{font-size:13px;color:#5d6879}
+</style></head>
+<body><main class="wrap">
+<h1>The Oxford Game — Automated Test Runner</h1>
+<div class="muted">A separate developer tool. It loads the game in a hidden frame and checks deterministic board and rules behaviour. It does not start or alter a normal game.</div>
+<div class="toolbar"><button id="run">Run all tests</button><button id="rerun" class="secondary">Run failed tests again</button><button id="clear" class="secondary">Clear results</button></div>
+<div id="status">Loading the game’s test interface…</div>
+<section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
+<p class="foot">Keep this file beside <b>index.html</b>. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
+</main><iframe id="game-frame" title="Game test instance" src="index.html?test=1"></iframe>
+<script>
+(() => {
+ const $=id=>document.getElementById(id), frame=$('game-frame');
+ let api=null, tests=[], lastResults=[];
+ const assert=(condition,message)=>{if(!condition)throw new Error(message)};
+ const test=(name,fn)=>tests.push({name,fn});
+ const configure=(extra={})=>api.configure({players:[{name:'Test Human',type:'human',stationId:'sheldonian',souvenirs:[]}],...extra});
+
+ frame.addEventListener('load',()=>{
+   try { api=frame.contentWindow.OxfordGameTest; if(!api)throw new Error('Test interface not found. Check that index.html is the paired game build.');
+     $('status').textContent=`Game test interface ready (${api.version}).`; defineTests(); $('run').disabled=false; $('rerun').disabled=false; if(new URLSearchParams(location.search).get('run')==='1') run();
+   } catch(e){$('status').textContent='Could not connect to the game: '+e.message;}
+ });
+ $('run').disabled=true; $('rerun').disabled=true;
+
+ function defineTests(){
+  const board=api.getBoard();
+  test('Board contains 158 uniquely identified stations',()=>{
+   assert(board.stations.length===158,`Expected 158 stations; found ${board.stations.length}.`);
+   const ids=board.stations.map(s=>s.id); assert(new Set(ids).size===ids.length,'Duplicate station IDs found.');
+  });
+  test('Every route references an existing station',()=>{
+   const ids=new Set(board.stations.map(s=>s.id)),bad=[];
+   for(const [line,branches] of Object.entries(board.routes))for(const branch of branches)for(const id of branch)if(!ids.has(id))bad.push(`${line}:${id}`);
+   assert(!bad.length,`Unknown route station(s): ${bad.slice(0,8).join(', ')}${bad.length>8?'…':''}`);
+  });
+  test('All nine transport lines have route data',()=>{
+   assert(board.lines.length===9,`Expected 9 lines; found ${board.lines.length}.`);
+   for(const line of board.lines)assert(board.routes[line]?.length>0,`No route data for ${line}.`);
+  });
+  test('Hazard deck definition totals 70 cards',()=>{
+   const n=board.hazardCards.reduce((sum,c)=>sum+c.count,0);assert(n===70,`Hazard card counts total ${n}, not 70.`);
+  });
+  test('Sheldonian cannot receive a blocker',()=>{
+   configure();assert(!api.isLegalBlockerDestination('sheldonian'),'Sheldonian was reported as a legal blocker destination.');
+  });
+  test('A player-occupied station cannot receive a blocker',()=>{
+   configure({players:[{name:'A',stationId:'carfax',souvenirs:[]}]});
+   assert(!api.isLegalBlockerDestination('carfax'),'Occupied station was reported as legal.');
+  });
+  test('A station with an existing blocker cannot receive another',()=>{
+   configure({blockers:['carfax']});assert(!api.isLegalBlockerDestination('carfax'),'Already-blocked station was reported as legal.');
+  });
+  test('Teleport-reserved station cannot receive a blocker',()=>{
+   configure({blockerForbiddenStationId:'carfax'});assert(!api.isLegalBlockerDestination('carfax'),'Reserved station was reported as legal.');
+  });
+  test('An unoccupied Souvenir destination may be blocked',()=>{
+   const dest=board.stations.find(s=>s.type!=='square'&&s.id!=='sheldonian'&&s.id!=='carfax');
+   assert(!!dest,'No eligible destination station found.');configure();
+   assert(api.isLegalBlockerDestination(dest.id),`${dest.name} should be blockable under the stated rules.`);
+  });
+  test('Zero-step movement is available at a station',()=>{
+   configure();const moves=api.computeReachableMoves('carfax',null,0,false);
+   assert(moves.length>0,'No zero-step options returned at Carfax.');
+   assert(moves.every(m=>m.stationId==='carfax'&&m.steps===0),'Zero-step option changed station or step count.');
+  });
+  test('An ordinary move follows the selected line',()=>{
+   configure();const moves=api.computeReachableMoves('hinksey_pool','black',1,false);
+   assert(moves.some(m=>m.stationId==='abingdon_rd'&&m.steps===1), 'Expected one-step Black Line move to Abingdon Road.');
+  });
+  test('A blocker stops ordinary movement',()=>{
+   configure({blockers:['abingdon_rd']});const moves=api.computeReachableMoves('hinksey_pool','black',1,false);
+   assert(!moves.some(m=>m.stationId==='abingdon_rd'),'Movement passed through a blocker without a six.');
+  });
+  test('A six can reopen and pass a blocked station',()=>{
+   configure({blockers:['abingdon_rd']});const moves=api.computeReachableMoves('hinksey_pool','black',1,true);
+   const move=moves.find(m=>m.stationId==='abingdon_rd');
+   assert(!!move,'Blocked station was not reachable when reopening is enabled.');
+   assert(move.reopenedBlockers.includes('abingdon_rd'),'Reopened blocker was not recorded on the move.');
+  });
+  test('Line-distance helper returns expected adjacent distance',()=>{
+   configure();const d=api.getStationDistance('hinksey_pool','abingdon_rd','black');assert(d===1,`Expected distance 1; got ${d}.`);
+  });
+ }
+
+ async function run(which=null){
+  if(!api)return; $('run').disabled=true;$('rerun').disabled=true;$('status').textContent='Running tests…';
+  $('results').innerHTML=''; const selected=which?lastResults.filter(r=>!r.pass).map(r=>r.test):tests;
+  const results=[];
+  for(const t of selected){let result={test:t,pass:false,message:''};try{const value=t.fn();if(value&&typeof value.then==='function')await value;result.pass=true;}catch(e){result.message=e?.message||String(e);}results.push(result);}
+  lastResults=which?[...lastResults.filter(r=>r.pass),...results]:results;
+  for(const r of results){const el=document.createElement('div');el.className='result';const tag=document.createElement('span');tag.className='tag '+(r.pass?'pass':'fail');tag.textContent=r.pass?'PASS':'FAIL';const name=document.createElement('strong');name.textContent=r.test.name;el.append(tag,name);if(!r.pass){const detail=document.createElement('div');detail.className='detail';detail.textContent=r.message;el.append(detail);}$('results').append(el);}
+  const pass=lastResults.filter(r=>r.pass).length,fail=lastResults.filter(r=>!r.pass).length;
+  $('total').textContent=`${lastResults.length} tests`;$('passed').textContent=`${pass} passed`;$('failed').textContent=`${fail} failed`;
+  $('status').textContent=fail?`${fail} test(s) failed. Details are listed below.`:`All ${pass} tests passed.`;
+  $('run').disabled=false;$('rerun').disabled=false;
+ }
+ $('run').addEventListener('click',()=>run());$('rerun').addEventListener('click',()=>run('failed'));
+ $('clear').addEventListener('click',()=>{lastResults=[];$('results').innerHTML='';$('total').textContent='0 tests';$('passed').textContent='0 passed';$('failed').textContent='0 failed';$('status').textContent='Results cleared.';});
+})();
+</script></body></html>
