@@ -3745,6 +3745,88 @@
           Math.random=()=>{x=(1664525*x+1013904223)>>>0;return x/4294967296;};
           try { return pickAIDirectionForHuman(bot,human); } finally { Math.random=originalRandom; }
         },
+        runAIFullGameBatchForTest: async (options = {}) => {
+          const tiers = ['easy','medium','hard'];
+          const gamesPerTier = Math.max(1, Math.min(10, Number(options.gamesPerTier) || 10));
+          const maxTurns = Math.max(120, Math.min(600, Number(options.maxTurns) || 360));
+          const baseSeed = (Number(options.seed) || 20261129) >>> 0;
+          const results = [];
+          const originalRandom = Math.random;
+          const sample = (arr, n) => { const a=[...arr]; for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a.slice(0,n); };
+          const visit = (pl, sid) => { pl.stationId=sid; const st=STATION_MAP.get(sid); pl.currentLine=st?.lines.size>1?null:(st?[...st.lines][0]:null); recordRecentStation(pl,sid); const target=pl.souvenirs.find(x=>!x.visited&&x.stationId===sid); if(target)target.visited=true; return target; };
+          const teleport = (pl, sid, mover=pl) => { pl.stationId=sid; if(state.blockers.has(sid))relocate(mover,[sid],sid); return visit(pl,sid); };
+          const relocate = (actor, sourceIds, forbidden=null) => {
+            for(const source of sourceIds){
+              if(!state.blockers.has(source)) continue;
+              state.blockers.delete(source);
+              const oldForbidden=state.blockerForbiddenStationId;
+              state.blockerForbiddenStationId=forbidden||null;
+              const dest=pickAIBlockerStation(actor);
+              state.blockerForbiddenStationId=oldForbidden;
+              if(dest && isLegalBlockerDestination(dest)) state.blockers.add(dest);
+              else state.blockers.add(source);
+            }
+          };
+          const hazard = (actor, effect) => {
+            const targets=playerObjectives(actor);
+            const bestTarget=targets.slice().sort((a,b)=>blockerAwareDist(actor.stationId,a,actor.currentLine)-blockerAwareDist(actor.stationId,b,actor.currentLine))[0]||'sheldonian';
+            switch(effect){
+              case 'EXTRA_TURN': return {extra:true};
+              case 'GOTO_ANYWHERE': { const dest=targets.slice().sort((a,b)=>graphDist(a,'sheldonian')-graphDist(b,'sheldonian'))[0]||bestTarget; teleport(actor,dest); break; }
+              case 'GOTO_GDS_FRIEND': { const branches=['gds_jericho','gds_south','gds_east']; branches.sort((a,b)=>blockerAwareDist(a,bestTarget)-blockerAwareDist(b,bestTarget)); const branch=branches[0]; const old=actor.stationId; teleport(actor,branch,actor); const friend=state.players.filter(x=>x.id!==actor.id).sort((a,b)=>graphDist(a.stationId,old)-graphDist(b.stationId,old))[0]; if(friend){teleport(friend,branch,actor);} break; }
+              case 'DIRECT_ANYWHERE': { const friend=state.players.filter(x=>x.id!==actor.id).sort((a,b)=>graphDist(a.stationId,actor.stationId)-graphDist(b.stationId,actor.stationId))[0]; if(friend)visit(actor,pickAIDirectionForHuman(friend,actor)); break; }
+              case 'GOTO_JERICHO_SKIP': actor.skipNextTurn=true; actor.skipNextTurnReason={cardTitle:'Freshers’ Flu'}; teleport(actor,'jericho_health'); break;
+              case 'ALL_BOATHOUSE': for(const pl of state.players){teleport(pl,'boathouse_island',actor);} break;
+              case 'GOTO_FURTHEST_LINE': {const line=actor.previousLine||actor.currentLine||[...STATION_MAP.get(actor.stationId).lines][0];const f=furthestStationsOnLine(actor.stationId,line);const dest=f.stations.slice().sort((a,b)=>Math.min(...targets.map(t=>graphDist(a,t)))-Math.min(...targets.map(t=>graphDist(b,t))))[0];if(dest){teleport(actor,dest);}break;}
+              case 'GOTO_BODLEIAN': teleport(actor,'bodleian');break;
+              case 'MISS_TURN': actor.skipNextTurn=true;actor.skipNextTurnReason={cardTitle:'Missed turn'};break;
+              case 'MOVE_ONE_BLOCKER': case 'MOVE_ALL_BLOCKERS': {const ids=[...state.blockers];const chosen=effect==='MOVE_ALL_BLOCKERS'?ids:[pickAIBlockerToRemove(actor,ids)].filter(Boolean);relocate(actor,chosen);break;}
+              default: break;
+            }
+            return {extra:false};
+          };
+          try {
+            for(let g=0;g<gamesPerTier;g++){
+                const seed=(baseSeed + g*7919)>>>0; let rng=seed;
+                Math.random=()=>{rng=(1664525*rng+1013904223)>>>0;return rng/4294967296;};
+                const targetPool=sample(SOUVENIR_POOL.map(x=>x.id).filter(id=>id!=='sheldonian'),18);
+                const players=[0,1,2].map(i=>({id:i,name:`${tiers[i]}-${i+1}`,type:tiers[i],color:PLAYER_PALETTE[i],stationId:'sheldonian',currentLine:null,previousLine:null,souvenirs:targetPool.slice(i*6,i*6+6).map((stationId,j)=>({stationId,name:`Souvenir ${j+1}`,visited:false})),recentStations:['sheldonian'],skipNextTurn:false,skipNextTurnReason:null,extraTurn:false}));
+                state.players=players;state.currentIdx=0;state.blockers=new Set();state.blockerForbiddenStationId=null;state.hazardDeck=buildDeck();state.hazardDiscard=[];state.phase='ROLL_DIE';state.finishOrder=[];
+                // Match initMatch: each player places two AI-selected opening blockers.
+                for(const pl of players)for(let b=0;b<2;b++){const sid=pickAIBlockerStation(pl);if(sid)state.blockers.add(sid);}
+                const stats=players.map(pl=>({player:pl.name,tier:pl.type,turns:0,rolls:0,moves:0,steps:0,souvenirs:0,hazards:0,skippedTurns:0,revisits:0,finished:false,finishTurn:null,stationId:'sheldonian'}));
+                let winner=null,turn=0,extraTurns=0;
+                while(turn<maxTurns&&!winner){
+                  const idx=state.currentIdx,pl=players[idx],st=stats[idx]; turn++;st.turns++;
+                  if(pl.skipNextTurn){pl.skipNextTurn=false;pl.skipNextTurnReason=null;st.skippedTurns++;state.currentIdx=(idx+1)%3;continue;}
+                  const roll=1+Math.floor(Math.random()*6);st.rolls++;
+                  const moves=computeReachableMoves(pl.stationId,pl.currentLine,roll,roll===6);
+                  if(!moves.length){state.currentIdx=(idx+1)%3;continue;}
+                  const chosen=selectAIMove(pl,moves,BOT_PROFILES[pl.type]).bestOpt;
+                  const oldStation=pl.stationId;pl.previousLine=pl.currentLine;pl.currentLine=chosen.lineId;pl.stationId=chosen.stationId;recordRecentStation(pl,chosen.stationId);st.moves++;st.steps+=chosen.steps;if(oldStation===chosen.stationId||pl.recentStations.slice(0,-1).includes(chosen.stationId))st.revisits++;
+                  if(chosen.reopenedBlockers?.length)relocate(pl,chosen.reopenedBlockers,chosen.stationId);
+                  const target=pl.souvenirs.find(x=>!x.visited&&x.stationId===pl.stationId);if(target)target.visited=true;
+                  st.souvenirs=pl.souvenirs.filter(x=>x.visited).length;st.stationId=pl.stationId;
+                  if(pl.souvenirs.every(x=>x.visited)&&pl.stationId==='sheldonian'){winner=pl.type;st.finished=true;st.finishTurn=turn;break;}
+                  // At an interchange, use the production bot's objective-aware line preference.
+                  const station=STATION_MAP.get(pl.stationId);
+                  if(station?.interchange&&station.lines.size>1){
+                    const targets=playerObjectives(pl);const {pathObstructed,hazardUtility}=analyzeBlockerObstruction(pl);let bestLine=pl.currentLine;let bestD=Math.min(...targets.map(t=>blockerAwareDist(pl.stationId,t,pl.currentLine)));
+                    for(const line of station.lines){if(line===pl.currentLine)continue;const d=Math.min(...targets.map(t=>blockerAwareDist(pl.stationId,t,line)));const threshold=pathObstructed?(0.4-hazardUtility*2.0):2.1;if(d+threshold<bestD){bestD=d;bestLine=line;}}
+                    if(bestLine===pl.currentLine&&pathObstructed&&pl.type!=='easy'){const alternatives=[...station.lines].filter(line=>line!==pl.currentLine);if(alternatives.length&&Math.random()<(0.45+hazardUtility*0.45)){alternatives.sort((a,b)=>Math.min(...targets.map(t=>blockerAwareDist(pl.stationId,t,a)))-Math.min(...targets.map(t=>blockerAwareDist(pl.stationId,t,b))));bestLine=alternatives[0];}}
+                    if(bestLine!==pl.currentLine){pl.previousLine=pl.currentLine;pl.currentLine=bestLine;const card=drawHazard();st.hazards++;const h=hazard(pl,card.effect);if(h.extra){pl.extraTurn=true;extraTurns++;}}
+                  }
+                  if(pl.souvenirs.every(x=>x.visited)&&pl.stationId==='sheldonian'){winner=pl.type;st.finished=true;st.finishTurn=turn;break;}
+                  if(pl.extraTurn){pl.extraTurn=false;continue;}
+                  state.currentIdx=(idx+1)%3;
+                }
+                if(winner) stats.find(x=>x.tier===winner).finished=true;
+                results.push({game:g+1,seed,winner,turns:turn,turnLimit:maxTurns,completed:!!winner,unfinishedReason:winner?null:(turn>=maxTurns?'turn-limit':'no-winner'),extraTurns,blockersAtEnd:[...state.blockers],players:stats.map((x,i)=>({...x,souvenirs:players[i].souvenirs.filter(s=>s.visited).length,stationId:players[i].stationId,remaining:players[i].souvenirs.filter(s=>!s.visited).length}))});
+                await new Promise(resolve=>setTimeout(resolve,0));
+            }
+            return results;
+          } finally { Math.random=originalRandom; }
+        },
         runAIBenchmarkForTest: (options = {}) => {
           const tiers = ['easy','medium','hard'];
           const targetSets = [

@@ -9,7 +9,7 @@
 <body><main class="wrap">
 <h1>The Oxford Game — Automated Test Runner</h1>
 <div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules, turn flow and AI strategy diagnostics. It does not start or alter a normal game.</div>
-<div class="toolbar"><button id="run">Run all tests</button><button id="rerun" class="secondary">Run failed tests again</button><button id="clear" class="secondary">Clear results</button><button id="copy" class="secondary">Copy test report</button></div>
+<div class="toolbar"><button id="run">Run all tests</button><button id="rerun" class="secondary">Run failed tests again</button><button id="clear" class="secondary">Clear results</button><button id="copy" class="secondary">Copy test report</button><button id="download" class="secondary">Download simulation data</button></div>
 <div id="status">Loading the game’s test interface…</div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file beside <b>index.html</b>. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
@@ -17,7 +17,7 @@
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame');
- let api=null, tests=[], lastResults=[];
+ let api=null, tests=[], lastResults=[], fullGameSimulationReport=null;
  const assert=(condition,message)=>{if(!condition)throw new Error(message)};
  const test=(name,fn)=>tests.push({name,fn});
  const configure=(extra={})=>api.configure({players:[{name:'Test Human',type:'human',stationId:'sheldonian',souvenirs:[]}],...extra});
@@ -34,7 +34,7 @@
    const report=[
      'THE OXFORD GAME — TEST REPORT',
      `Game build: ${api?.version||'unknown'}`,
-     'Test suite: Phase 6 (cumulative AI strategy diagnostics)',
+     'Test suite: Phase 6.2 (cumulative regression + full-game AI simulations)',
      `Timestamp: ${new Date().toISOString()}`,
      `Browser: ${navigator.userAgent}`,
      `Results: ${lastResults.length} tests; ${pass} passed; ${fail} failed`,
@@ -50,6 +50,11 @@
      }
      $('status').textContent='Test report copied. Paste it into your ChatGPT conversation.';
    } catch(e) { $('status').textContent='Could not copy automatically: '+e.message+' — select and copy the results manually.'; }
+ });
+ $('download').addEventListener('click',()=>{
+   if(!fullGameSimulationReport){$('status').textContent='Run the full-game simulation test first.';return;}
+   const blob=new Blob([JSON.stringify(fullGameSimulationReport,null,2)],{type:'application/json'});
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-full-match-ai-simulations.json';document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
  });
  function defineTests(){
   const board=api.getBoard();
@@ -485,12 +490,19 @@
    }
    return outcomes.join('; ');
   });
-  test('Batch benchmark records comparative Easy, Medium and Hard opening decisions',()=>{
-   const games=api.runAIBenchmarkForTest({games:3,seed:20261129});
-   assert(games.length===3,'Benchmark did not complete all three seeded games.');
-   const totals={easy:{wins:0,finishes:0,turns:0,souvenirs:0},medium:{wins:0,finishes:0,turns:0,souvenirs:0},hard:{wins:0,finishes:0,turns:0,souvenirs:0}};
-   games.forEach(g=>g.players.forEach(p=>{const t=totals[p.tier];if(g.winner===p.tier)t.wins++;if(p.finished)t.finishes++;t.turns+=p.turns;t.souvenirs+=p.souvenirs;}));
-   return Object.entries(totals).map(([tier,v])=>`${tier}: ${v.wins} wins, ${v.finishes}/3 finishes, ${v.souvenirs} Souvenirs collected, ${v.turns} turns`).join('; ')+'. Three seeded six-round opening races, without hazards; results are diagnostic, not a guaranteed tier ranking.';
+  test('Full-game simulations compare Easy, Medium and Hard over 10 seeded matches each',async()=>{
+   const games=await api.runAIFullGameBatchForTest({gamesPerTier:10,maxTurns:360,seed:20261129});
+   assert(games.length===10,`Expected 10 complete three-tier races; got ${games.length}.`);
+   const tiers=['easy','medium','hard'],summary={};
+   for(const tier of tiers){
+    const rows=games.map(g=>({...g,player:g.players.find(p=>p.tier===tier)}));
+    assert(rows.every(g=>!!g.player),`${tier} is missing from one or more races.`);
+    summary[tier]={games:rows.length,wins:rows.filter(g=>g.winner===tier).length,completed:rows.filter(g=>g.player.finished).length,unfinished:rows.filter(g=>!g.player.finished).length,averageTurns:Math.round(rows.reduce((n,g)=>n+g.player.turns,0)/rows.length*10)/10,averageSouvenirs:Math.round(rows.reduce((n,g)=>n+g.player.souvenirs,0)/rows.length*100)/100,averageHazards:Math.round(rows.reduce((n,g)=>n+g.player.hazards,0)/rows.length*10)/10,averageSkippedTurns:Math.round(rows.reduce((n,g)=>n+g.player.skippedTurns,0)/rows.length*10)/10};
+   }
+   fullGameSimulationReport={suite:'Phase 6.2 full-game AI diagnostics',gameBuild:api.version,createdAt:new Date().toISOString(),seed:20261129,gamesPerTier:10,turnLimit:360,method:'Ten head-to-head three-player races, one Easy, one Medium and one Hard bot per race; production move selector, reachable-move generator, blocker-aware distance and blocker-placement helpers; seeded dice and hazard deck. Results are diagnostic and not a human win-rate prediction.',summary,games};
+   const lines=tiers.map(t=>{const x=summary[t];return `${t}: ${x.wins}/10 wins, ${x.completed}/10 finished, ${x.unfinished} unfinished, ${x.averageTurns} turns/player, ${x.averageSouvenirs} Souvenirs collected, ${x.averageHazards} hazards/player`;});
+   const unfinished=games.filter(g=>!g.completed).length;
+   return lines.join('; ')+`. ${unfinished}/10 races reached the ${360}-turn safety limit. Full per-game seeds, player outcomes and unfinished reasons are available via Download simulation data.`;
   });
 
  }
