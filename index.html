@@ -1900,7 +1900,16 @@
           const destId = pickAIDirectionForHuman(friend, targetPlayer);
           const stName = STATION_MAP.get(destId).name;
           const msg = `${escapeHTML(targetPlayer.name)} asked <strong>${escapeHTML(friend.name)}</strong> for help and was directed to <strong>${escapeHTML(stName)}</strong>.`;
-          teleportPlayer(targetPlayer, destId, msg, () => showHumanEffectSummary(targetPlayer, msg));
+          teleportPlayer(targetPlayer, destId, msg, () => {
+            // The friendly-player direction is an effect within the current turn,
+            // not a fresh movement opportunity. Finish the turn after the player
+            // acknowledges the external direction summary.
+            if (state.phase === 'GAME_OVER') return;
+            state.reachableMoves = [];
+            state.dieRoll = null;
+            state.directSelection = null;
+            showHumanEffectSummary(targetPlayer, msg, () => finishTurn());
+          });
         } else {
           openDirectPlayerModal(friend, targetPlayer, true);
         }
@@ -2341,7 +2350,8 @@
             // changes line at an interchange or no productive move exists.
             const score = (hit ? 100 : progress * 8 - d)
               + (move.steps > 0 ? 0.15 : 0)
-              - ((player.recentStations || []).includes(move.stationId) ? 1.5 : 0);
+              - ((player.recentStations || []).includes(move.stationId) ? 12 : 0)
+              - (move.stationId === sId ? 8 : 0);
             if (score > chosenScore) { chosenScore = score; chosen = move; }
           }
 
@@ -2351,6 +2361,11 @@
           if (rem.includes(sId)) {
             rem = rem.filter(t => t !== sId);
             rolloutScore += 42;
+            // The target set has changed: immediately establish a fresh distance
+            // baseline to the remaining Souvenirs (or Sheldonian endgame target).
+            previousDistance = rem.length
+              ? Math.min(...rem.map(t => graphDist(sId, t, lId)))
+              : 0;
           } else {
             const nextDistance = Math.min(...rem.map(t => graphDist(sId, t, lId)));
             rolloutScore += (oldDistance - nextDistance) * 5;
@@ -2365,8 +2380,10 @@
       const blockerDetour = candidateBest - Math.min(...targets.map(t => graphDist(opt.stationId, t, opt.lineId)));
       const hazardSearchBonus = (pathObstructed && isInterchange) ? (4 * hazardUtility) : 0;
       const reopenBonus = (opt.reopenedBlockers?.length || 0) * 7;
-      const repeatPenalty = repeatCount * 5;
-      const stayPenalty = isStay ? 3 : 0;
+      const recent = player.recentStations || [];
+      const reversesRecentMove = recent.length >= 2 && opt.stationId === recent[recent.length - 2];
+      const repeatPenalty = repeatCount * 18 + (reversesRecentMove ? 35 : 0);
+      const stayPenalty = isStay ? 12 : 0;
       return (total / Math.max(1, rollouts))
         + immediateProgress * 14
         - blockerDetour * 3
@@ -2753,10 +2770,18 @@
             }
           });
 
+          const selectedObjective = targets.slice().sort((a, b) =>
+            blockerAwareDist(bestOpt.stationId, a, bestOpt.lineId) - blockerAwareDist(bestOpt.stationId, b, bestOpt.lineId)
+          )[0] || 'sheldonian';
+          const objectiveDistanceBefore = blockerAwareDist(p.stationId, selectedObjective, p.currentLine);
+          const objectiveDistanceAfter = blockerAwareDist(bestOpt.stationId, selectedObjective, bestOpt.lineId);
           const cardEntry = {
             botName: p.name, tier: profile.tier, position: STATION_MAP.get(p.stationId).name,
+            objective: STATION_MAP.get(selectedObjective)?.name || selectedObjective,
+            objectiveDistanceBefore, objectiveDistanceAfter,
+            objectiveProgress: objectiveDistanceBefore - objectiveDistanceAfter,
             roll: state.dieRoll, selectedMove: STATION_MAP.get(bestOpt.stationId).name,
-            score: bestScore.toFixed(2), timestamp: new Date().toLocaleTimeString()
+            selectedSteps: bestOpt.steps, score: bestScore.toFixed(2), timestamp: new Date().toLocaleTimeString()
           };
           state.telemetryHistory.unshift(cardEntry);
           renderTelemetryCards();
