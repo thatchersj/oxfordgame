@@ -8,16 +8,16 @@
 </style></head>
 <body><main class="wrap">
 <h1>The Oxford Game — Automated Test Runner</h1>
-<div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules, turn flow and AI strategy diagnostics. It does not start or alter a normal game.</div>
-<div class="toolbar"><button id="run">Run all tests</button><button id="rerun" class="secondary">Run failed tests again</button><button id="clear" class="secondary">Clear results</button><button id="copy" class="secondary">Copy test report</button><button id="download" class="secondary">Download simulation data</button></div>
-<div id="status">Loading the game’s test interface…</div>
+<div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules and turn flow. AI diagnostics run independently in a separate game instance. It does not start or alter a normal game.</div>
+<div class="toolbar"><button id="run">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
+<div id="status">Loading the game’s test interface…</div><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file beside <b>index.html</b>. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Game test instance" src="index.html?test=1"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="index.html?test=1"></iframe>
 <script>
 (() => {
- const $=id=>document.getElementById(id), frame=$('game-frame');
- let api=null, tests=[], lastResults=[], fullGameSimulationReport=null;
+ const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
+ let api=null, diagApi=null, tests=[], lastResults=[], diagnosticsReport=null, diagnosticsRunning=false, diagnosticsRequested=false;
  const assert=(condition,message)=>{if(!condition)throw new Error(message)};
  const test=(name,fn)=>tests.push({name,fn});
  const configure=(extra={})=>api.configure({players:[{name:'Test Human',type:'human',stationId:'sheldonian',souvenirs:[]}],...extra});
@@ -27,14 +27,15 @@
      $('status').textContent=`Game test interface ready (${api.version}).`; defineTests(); $('run').disabled=false; $('rerun').disabled=false; if(new URLSearchParams(location.search).get('run')==='1') run();
    } catch(e){$('status').textContent='Could not connect to the game: '+e.message;}
  });
- $('run').disabled=true; $('rerun').disabled=true;
+ $('run').disabled=true; $('rerun').disabled=true; $('diagnostics').disabled=true;
+ diagFrame.addEventListener('load',()=>{try{diagApi=diagFrame.contentWindow.OxfordGameTest;if(!diagApi)throw new Error('Diagnostics test interface not found.');$('diagnostics').disabled=false;$('diag-status').textContent='Ready to start';if(diagnosticsRequested)startDiagnostics();}catch(e){$('diag-status').textContent='Unavailable: '+e.message;}});
 
  $('copy').addEventListener('click', async()=>{
    const pass=lastResults.filter(r=>r.pass).length, fail=lastResults.filter(r=>!r.pass).length;
    const report=[
      'THE OXFORD GAME — TEST REPORT',
      `Game build: ${api?.version||'unknown'}`,
-     'Test suite: Phase 6.2 (cumulative regression + full-game AI simulations)',
+     'Test suite: Phase 7 regression tests (AI diagnostics are separate)',
      `Timestamp: ${new Date().toISOString()}`,
      `Browser: ${navigator.userAgent}`,
      `Results: ${lastResults.length} tests; ${pass} passed; ${fail} failed`,
@@ -51,10 +52,10 @@
      $('status').textContent='Test report copied. Paste it into your ChatGPT conversation.';
    } catch(e) { $('status').textContent='Could not copy automatically: '+e.message+' — select and copy the results manually.'; }
  });
- $('download').addEventListener('click',()=>{
-   if(!fullGameSimulationReport){$('status').textContent='Run the full-game simulation test first.';return;}
-   const blob=new Blob([JSON.stringify(fullGameSimulationReport,null,2)],{type:'application/json'});
-   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-full-match-ai-simulations.json';document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+ $('download-ai').addEventListener('click',()=>{
+   if(!diagnosticsReport){$('diag-status').textContent='Pending — the full report is not ready yet.';return;}
+   const blob=new Blob([JSON.stringify(diagnosticsReport,null,2)],{type:'application/json'});
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-phase7-full-ai-diagnostics.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
  });
  function defineTests(){
   const board=api.getBoard();
@@ -374,12 +375,12 @@
   // PHASE 6 — AI STRATEGY DIAGNOSTICS. These tests exercise the production
   // selector and report decision quality; they do not change AI behaviour.
   const setupAI=(type='hard',stationId='carfax',souvenirs=[{stationId:'westgate',name:'Westgate'}],extra={})=>{
-   configure({players:[{name:'Diagnostic AI',type,stationId,souvenirs,...extra}] ,blockers:[]});
+   const {blockers=[],...playerExtra}=extra;
+   configure({players:[{name:'Diagnostic AI',type,stationId,souvenirs,...playerExtra}],blockers});
   };
   const evaluate=(roll=6,seed=2468)=>api.evaluateAIMoveForTest(0,{roll,seed});
   const progressLabel=r=>`${r.selectedMove.stationId} (${r.selectedMove.steps} steps); objective ${r.objective}: ${r.objectiveDistanceBefore.toFixed(1)} → ${r.objectiveDistanceAfter.toFixed(1)} (${(r.objectiveDistanceBefore-r.objectiveDistanceAfter)>=0?'+':''}${(r.objectiveDistanceBefore-r.objectiveDistanceAfter).toFixed(1)} progress)`;
-
-  test('AI pursues an unvisited Souvenir',()=>{
+  test('AI pursues an unvisited Souvenir',()=>{ 
    setupAI('hard','carfax',[{stationId:'westgate',name:'Westgate'}]);const r=evaluate();
    assert(r.targets.includes('westgate'),'Unvisited Souvenir was not included in the AI objective set.');
    return progressLabel(r);
@@ -490,20 +491,7 @@
    }
    return outcomes.join('; ');
   });
-  test('Full-game simulations compare Easy, Medium and Hard over 10 seeded matches each',async()=>{
-   const games=await api.runAIFullGameBatchForTest({gamesPerTier:10,maxTurns:360,seed:20261129});
-   assert(games.length===10,`Expected 10 complete three-tier races; got ${games.length}.`);
-   const tiers=['easy','medium','hard'],summary={};
-   for(const tier of tiers){
-    const rows=games.map(g=>({...g,player:g.players.find(p=>p.tier===tier)}));
-    assert(rows.every(g=>!!g.player),`${tier} is missing from one or more races.`);
-    summary[tier]={games:rows.length,wins:rows.filter(g=>g.winner===tier).length,completed:rows.filter(g=>g.player.finished).length,unfinished:rows.filter(g=>!g.player.finished).length,averageTurns:Math.round(rows.reduce((n,g)=>n+g.player.turns,0)/rows.length*10)/10,averageSouvenirs:Math.round(rows.reduce((n,g)=>n+g.player.souvenirs,0)/rows.length*100)/100,averageHazards:Math.round(rows.reduce((n,g)=>n+g.player.hazards,0)/rows.length*10)/10,averageSkippedTurns:Math.round(rows.reduce((n,g)=>n+g.player.skippedTurns,0)/rows.length*10)/10};
-   }
-   fullGameSimulationReport={suite:'Phase 6.2 full-game AI diagnostics',gameBuild:api.version,createdAt:new Date().toISOString(),seed:20261129,gamesPerTier:10,turnLimit:360,method:'Ten head-to-head three-player races, one Easy, one Medium and one Hard bot per race; production move selector, reachable-move generator, blocker-aware distance and blocker-placement helpers; seeded dice and hazard deck. Results are diagnostic and not a human win-rate prediction.',summary,games};
-   const lines=tiers.map(t=>{const x=summary[t];return `${t}: ${x.wins}/10 wins, ${x.completed}/10 finished, ${x.unfinished} unfinished, ${x.averageTurns} turns/player, ${x.averageSouvenirs} Souvenirs collected, ${x.averageHazards} hazards/player`;});
-   const unfinished=games.filter(g=>!g.completed).length;
-   return lines.join('; ')+`. ${unfinished}/10 races reached the ${360}-turn safety limit. Full per-game seeds, player outcomes and unfinished reasons are available via Download simulation data.`;
-  });
+
 
  }
 
@@ -513,13 +501,50 @@
   const results=[];
   for(const t of selected){let result={test:t,pass:false,message:''};try{const value=t.fn();if(value&&typeof value.then==='function'){const resolved=await value;if(typeof resolved==='string')result.message=resolved;}else if(typeof value==='string')result.message=value;result.pass=true;}catch(e){result.message=e?.message||String(e);}results.push(result);}
   lastResults=which?[...lastResults.filter(r=>r.pass),...results]:results;
-  for(const r of results){const el=document.createElement('div');el.className='result';const tag=document.createElement('span');tag.className='tag '+(r.pass?'pass':'fail');tag.textContent=r.pass?'PASS':'FAIL';const name=document.createElement('strong');name.textContent=r.test.name;el.append(tag,name);if(r.message){const detail=document.createElement('div');detail.className='detail';detail.textContent=(r.pass?'DIAGNOSTIC: ':'')+r.message;el.append(detail);}$('results').append(el);}
+  for(const r of results){const el=document.createElement('div');el.className='result';const tag=document.createElement('span');tag.className='tag '+(r.pass?'pass':'fail');tag.textContent=r.pass?'PASS':'FAIL';const name=document.createElement('strong');name.textContent=r.test.name;el.append(tag,name);if(r.message){const detail=document.createElement('div');detail.className='detail';detail.textContent=r.message;el.append(detail);}$('results').append(el);}
   const pass=lastResults.filter(r=>r.pass).length,fail=lastResults.filter(r=>!r.pass).length;
   $('total').textContent=`${lastResults.length} tests`;$('passed').textContent=`${pass} passed`;$('failed').textContent=`${fail} failed`;
   $('status').textContent=fail?`${fail} test(s) failed. Details are listed below.`:`All ${pass} tests passed.`;
   $('run').disabled=false;$('rerun').disabled=false;
  }
- $('run').addEventListener('click',()=>run());$('rerun').addEventListener('click',()=>run('failed'));
+ $('run').addEventListener('click',()=>{startDiagnostics();run();});$('rerun').addEventListener('click',()=>run('failed'));$('diagnostics').addEventListener('click',startDiagnostics);
+ async function startDiagnostics(){
+  if(diagnosticsRunning)return;
+  diagnosticsRequested=true;
+  if(!diagApi){$('diag-status').textContent='Pending — waiting for the separate diagnostics game instance to load.';return;}
+  diagnosticsRunning=true;diagnosticsReport=null;$('download-ai').disabled=true;$('diagnostics').disabled=true;
+  $('diag-status').textContent='Pending — diagnostics are running in the background…';$('diag-detail').textContent='The regression test runner is independent and can finish or report failures while this continues.';
+  // Yield to the browser so the Pending state is painted before the simulations begin.
+  await new Promise(resolve=>setTimeout(resolve,30));
+  try{
+   const dapi=diagApi, records=[];
+   const setup=(type,stationId,souvenirs,extra={})=>{const {blockers=[],...playerExtra}=extra;dapi.configure({players:[{name:'Diagnostic AI',type,stationId,souvenirs,...playerExtra}],blockers});};
+   const record=(scenario,type,stationId,souvenirs,extra={})=>{
+    setup(type,stationId,souvenirs,extra);const r=dapi.evaluateAIMoveForTest(0,{roll:6,seed:778899});
+    records.push({scenario,tier:type,startingStation:stationId,targets:r.targets,objectiveDistancesBefore:r.objectiveDistancesBefore,recentStations:r.recentStations,blockers:r.blockers,selectedMove:r.selectedMove,selectedScore:r.score,candidateScores:r.candidateScores});return r;
+   };
+   const scenarios=[];
+   const souvenirs=[{stationId:'mansfield',name:'Mansfield'},{stationId:'green_templeton',name:'Green Templeton'},{stationId:'pembroke',name:'Pembroke'},{stationId:'westgate',name:'Westgate'}];
+   const med=record('shared-target-pursuit','medium','carfax',souvenirs),hard=record('shared-target-pursuit','hard','carfax',souvenirs);
+   scenarios.push({scenario:'shared-target-pursuit',summary:`Medium chose ${med.selectedMove.stationId} (score ${med.score.toFixed(2)}); Hard chose ${hard.selectedMove.stationId} (score ${hard.score.toFixed(2)}).`});
+   const recent=['carfax','abingdon_rd','carfax'];const rev=record('hard-reversal-risk','hard','carfax',[{stationId:'westgate',name:'Westgate'},{stationId:'pembroke',name:'Pembroke'}],{recentStations:recent});
+   const chosen=rev.candidateScores.find(x=>x.stationId===rev.selectedMove.stationId&&x.lineId===rev.selectedMove.lineId);
+   scenarios.push({scenario:'hard-reversal-risk',summary:`Recent history ${recent.join(' → ')}; selected ${chosen?.stationId}; reverse=${chosen?.reversesRecentMove}; repeat=${chosen?.isRepeat}.`});
+   const blocked=[{stationId:'westgate',name:'Westgate'},{stationId:'pembroke',name:'Pembroke'},{stationId:'harris_manchester',name:'Harris Manchester'}],blockers=['st_aldates','broad_turl'];
+   const bm=record('blocked-routes','medium','carfax',blocked,{blockers}),bh=record('blocked-routes','hard','carfax',blocked,{blockers});
+   scenarios.push({scenario:'blocked-routes',summary:`Blockers ${blockers.join(', ')}; Medium chose ${bm.selectedMove.stationId}; Hard chose ${bh.selectedMove.stationId}.`});
+   const end=record('sheldonian-endgame','hard','broad_turl',[{stationId:'westgate',name:'Collected',visited:true},{stationId:'pembroke',name:'Collected',visited:true},{stationId:'mansfield',name:'Collected',visited:true}]);
+   scenarios.push({scenario:'sheldonian-endgame',summary:`Hard chose ${end.selectedMove.stationId}; Sheldonian distance ${end.objectiveDistanceBefore.toFixed(1)} → ${end.objectiveDistanceAfter.toFixed(1)}.`});
+   $('diag-detail').textContent='Controlled decision comparisons complete. Full-game simulations are now running…';
+   const games=await dapi.runAIFullGameBatchForTest({gamesPerTier:10,maxTurns:360,seed:20261129});
+   if(games.length!==10)throw new Error(`Expected 10 complete three-tier races; got ${games.length}.`);
+   const tiers=['easy','medium','hard'],summary={};
+   for(const tier of tiers){const rows=games.map(g=>({...g,player:g.players.find(p=>p.tier===tier)}));if(!rows.every(g=>!!g.player))throw new Error(`${tier} is missing from one or more races.`);summary[tier]={games:rows.length,wins:rows.filter(g=>g.winner===tier).length,completed:rows.filter(g=>g.player.finished).length,unfinished:rows.filter(g=>!g.player.finished).length,averageTurns:Math.round(rows.reduce((n,g)=>n+g.player.turns,0)/rows.length*10)/10,averageSouvenirs:Math.round(rows.reduce((n,g)=>n+g.player.souvenirs,0)/rows.length*100)/100,averageHazards:Math.round(rows.reduce((n,g)=>n+g.player.hazards,0)/rows.length*10)/10,averageSkippedTurns:Math.round(rows.reduce((n,g)=>n+g.player.skippedTurns,0)/rows.length*10)/10};}
+   diagnosticsReport={suite:'Phase 7 full AI diagnostics',gameBuild:dapi.version,createdAt:new Date().toISOString(),decisionDiagnostics:{method:'Controlled identical positions evaluated through the production selector. Candidate scores, objective distances, recent-station history and blocker positions captured. No AI weights, rollouts or strategy changed.',records,scenarioSummaries:scenarios},fullGameSimulations:{seed:20261129,gamesPerTier:10,turnLimit:360,method:'Ten head-to-head three-player races, one Easy, one Medium and one Hard bot per race; seeded dice and hazard deck. Diagnostic results, not a human win-rate prediction.',summary,games}};
+   $('download-ai').disabled=false;$('diag-status').textContent='Ready — full diagnostics report is complete.';$('diag-detail').textContent=`Captured ${records.length} controlled decision records and completed ${games.length} full-game races. Download the combined JSON report.`;
+  }catch(e){$('diag-status').textContent='Failed — diagnostics did not complete.';$('diag-detail').textContent=e?.message||String(e);}
+  finally{diagnosticsRunning=false;$('diagnostics').disabled=false;}
+ }
  $('clear').addEventListener('click',()=>{lastResults=[];$('results').innerHTML='';$('total').textContent='0 tests';$('passed').textContent='0 passed';$('failed').textContent='0 failed';$('status').textContent='Results cleared.';});
 })();
 </script></body></html>

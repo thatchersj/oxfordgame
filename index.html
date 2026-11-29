@@ -2706,12 +2706,17 @@
 
     // Shared production decision function. The test-only interface calls this
     // same function so diagnostics measure live AI behaviour, not a duplicate.
-    function selectAIMove(p, moves, profile) {
+    function selectAIMove(p, moves, profile, includeDiagnostics = false) {
       const targets = playerObjectives(p);
       const { pathObstructed, hazardUtility } = analyzeBlockerObstruction(p);
       const recent = p.recentStations || [];
       let bestOpt = moves[0];
       let bestScore = -Infinity;
+      const candidateScores = includeDiagnostics ? [] : null;
+      const objectiveDistancesBefore = includeDiagnostics ? targets.map(target => ({
+        stationId: target,
+        distance: blockerAwareDist(p.stationId, target, p.currentLine)
+      })) : null;
 
       moves.forEach(opt => {
         let sc = 0;
@@ -2735,13 +2740,32 @@
           const repeatPenalty = recent.filter(sid => sid === opt.stationId).length * 7.5;
           sc = hit + minD * profile.weights.dist + interBonus + reopenBonus - repeatPenalty + (Math.random() - 0.5) * 2 * profile.noise;
         }
+        if (includeDiagnostics) {
+          const objectiveDistancesAfter = targets.map(target => ({
+            stationId: target,
+            distance: blockerAwareDist(opt.stationId, target, opt.lineId)
+          }));
+          const bestBefore = Math.min(...objectiveDistancesBefore.map(x => x.distance));
+          const bestAfter = Math.min(...objectiveDistancesAfter.map(x => x.distance));
+          candidateScores.push({
+            stationId: opt.stationId, lineId: opt.lineId, steps: opt.steps,
+            score: sc, isStay: opt.stationId === p.stationId,
+            isRepeat: recent.includes(opt.stationId),
+            reversesRecentMove: recent.length >= 2 && opt.stationId === recent[recent.length - 2],
+            reopenedBlockers: [...(opt.reopenedBlockers || [])],
+            bestObjectiveDistanceBefore: bestBefore,
+            bestObjectiveDistanceAfter: bestAfter,
+            bestObjectiveProgress: bestBefore - bestAfter,
+            objectiveDistancesAfter
+          });
+        }
         if (sc > bestScore + 0.0001 ||
             (Math.abs(sc - bestScore) <= 0.0001 && opt.steps > (bestOpt?.steps || 0))) {
           bestScore = sc;
           bestOpt = opt;
         }
       });
-      return { bestOpt, bestScore, targets, pathObstructed, hazardUtility };
+      return { bestOpt, bestScore, targets, pathObstructed, hazardUtility, candidateScores: candidateScores || [] };
     }
 
     function maybeTriggerBotTurn() {
@@ -3719,12 +3743,16 @@
             Math.random = () => { seed = (1664525 * seed + 1013904223) >>> 0; return seed / 4294967296; };
           }
           try {
-            const result = selectAIMove(p, moves, profile);
+            const result = selectAIMove(p, moves, profile, true);
             const target = result.targets.slice().sort((a,b) => blockerAwareDist(result.bestOpt.stationId,a,result.bestOpt.lineId)-blockerAwareDist(result.bestOpt.stationId,b,result.bestOpt.lineId))[0] || 'sheldonian';
             return { selectedMove: { ...result.bestOpt, path: [...(result.bestOpt.path || [])] }, score: result.bestScore,
               targets: [...result.targets], objective: target,
               objectiveDistanceBefore: blockerAwareDist(p.stationId,target,p.currentLine),
               objectiveDistanceAfter: blockerAwareDist(result.bestOpt.stationId,target,result.bestOpt.lineId),
+              objectiveDistancesBefore: result.targets.map(id => ({ stationId:id, distance:blockerAwareDist(p.stationId,id,p.currentLine) })),
+              candidateScores: (result.candidateScores || []).slice().sort((a,b)=>b.score-a.score),
+              recentStations: [...(p.recentStations || [])],
+              blockers: [...state.blockers],
               hasFinishedSouvenirs: p.souvenirs.every(x=>x.visited) };
           } finally { Math.random = originalRandom; }
         },
