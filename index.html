@@ -762,7 +762,7 @@
   <!-- APPLICATION SCRIPT & ENGINE                                           -->
   <!-- ===================================================================== -->
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 13 — Test Harness Fix";
+    const GAME_BUILD_VERSION = "Engine Audit 13 — Phase 6 Diagnostic Harness";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -2704,6 +2704,46 @@
       window.confirmLineSwitch(bestLine);
     }
 
+    // Shared production decision function. The test-only interface calls this
+    // same function so diagnostics measure live AI behaviour, not a duplicate.
+    function selectAIMove(p, moves, profile) {
+      const targets = playerObjectives(p);
+      const { pathObstructed, hazardUtility } = analyzeBlockerObstruction(p);
+      const recent = p.recentStations || [];
+      let bestOpt = moves[0];
+      let bestScore = -Infinity;
+
+      moves.forEach(opt => {
+        let sc = 0;
+        const hasFinishedSouvenirs = p.souvenirs.every(s => s.visited);
+        if (hasFinishedSouvenirs) {
+          const currentEndgameDist = blockerAwareDist(p.stationId, 'sheldonian', p.currentLine);
+          const candidateEndgameDist = blockerAwareDist(opt.stationId, 'sheldonian', opt.lineId);
+          const progress = currentEndgameDist - candidateEndgameDist;
+          sc = (opt.stationId === 'sheldonian' ? 1000000 : progress * 1000 - candidateEndgameDist * 20)
+            + (opt.steps > 0 ? 0.1 : 0);
+        } else if (p.type === 'hard') {
+          sc = runMCTSRollout(p, opt, profile.rollouts) * 100;
+        } else {
+          const hit = targets.includes(opt.stationId) ? profile.weights.targetHit : 0;
+          const minD = Math.min(...targets.map(t => blockerAwareDist(opt.stationId, t, opt.lineId)));
+          const isInter = STATION_MAP.get(opt.stationId).interchange;
+          const interBonus = isInter
+            ? profile.weights.interchange * (pathObstructed ? (2.2 + hazardUtility * 2.0) : 1.0)
+            : 0;
+          const reopenBonus = (opt.reopenedBlockers?.length || 0) * 18;
+          const repeatPenalty = recent.filter(sid => sid === opt.stationId).length * 7.5;
+          sc = hit + minD * profile.weights.dist + interBonus + reopenBonus - repeatPenalty + (Math.random() - 0.5) * 2 * profile.noise;
+        }
+        if (sc > bestScore + 0.0001 ||
+            (Math.abs(sc - bestScore) <= 0.0001 && opt.steps > (bestOpt?.steps || 0))) {
+          bestScore = sc;
+          bestOpt = opt;
+        }
+      });
+      return { bestOpt, bestScore, targets, pathObstructed, hazardUtility };
+    }
+
     function maybeTriggerBotTurn() {
       // Automated tests use the real turn-transition code but suppress autonomous
       // bot timers so each test remains deterministic and isolated.
@@ -2749,41 +2789,7 @@
             declareVictory(p);
             return;
           }
-          const targets = playerObjectives(p);
-          const { pathObstructed, hazardUtility } = analyzeBlockerObstruction(p);
-          const recent = p.recentStations || [];
-          let bestOpt = moves[0];
-          let bestScore = -Infinity;
-
-          moves.forEach(opt => {
-            let sc = 0;
-            if (hasFinishedSouvenirs) {
-              // Endgame is a separate objective: all bot tiers must now pursue
-              // the Sheldonian, not continue optimizing souvenir/interchange play.
-              const currentEndgameDist = blockerAwareDist(p.stationId, 'sheldonian', p.currentLine);
-              const candidateEndgameDist = blockerAwareDist(opt.stationId, 'sheldonian', opt.lineId);
-              const progress = currentEndgameDist - candidateEndgameDist;
-              sc = (opt.stationId === 'sheldonian' ? 1000000 : progress * 1000 - candidateEndgameDist * 20)
-                + (opt.steps > 0 ? 0.1 : 0);
-            } else if (p.type === 'hard') {
-              sc = runMCTSRollout(p, opt, profile.rollouts) * 100;
-            } else {
-              const hit = targets.includes(opt.stationId) ? profile.weights.targetHit : 0;
-              const minD = Math.min(...targets.map(t => blockerAwareDist(opt.stationId, t, opt.lineId)));
-              const isInter = STATION_MAP.get(opt.stationId).interchange;
-              const interBonus = isInter
-                ? profile.weights.interchange * (pathObstructed ? (2.2 + hazardUtility * 2.0) : 1.0)
-                : 0;
-              const reopenBonus = (opt.reopenedBlockers?.length || 0) * 18;
-              const repeatPenalty = recent.filter(sid => sid === opt.stationId).length * 7.5;
-              sc = hit + minD * profile.weights.dist + interBonus + reopenBonus - repeatPenalty + (Math.random() - 0.5) * 2 * profile.noise;
-            }
-            if (sc > bestScore + 0.0001 ||
-                (Math.abs(sc - bestScore) <= 0.0001 && opt.steps > (bestOpt?.steps || 0))) {
-              bestScore = sc;
-              bestOpt = opt;
-            }
-          });
+          const { bestOpt, bestScore, targets } = selectAIMove(p, moves, profile);
 
           const selectedObjective = targets.slice().sort((a, b) =>
             blockerAwareDist(bestOpt.stationId, a, bestOpt.lineId) - blockerAwareDist(bestOpt.stationId, b, bestOpt.lineId)
@@ -3701,6 +3707,84 @@
           hazardDeckCount: state.hazardDeck.length, hazardDiscardCount: state.hazardDiscard.length,
           dieRoll: state.dieRoll, reachableMoves: state.reachableMoves.map(m => ({ ...m, path: [...m.path] }))
         }),
+        evaluateAIMoveForTest: (playerIndex, options = {}) => {
+          const p = state.players[playerIndex];
+          if (!p || !['easy','medium','hard'].includes(p.type)) throw new Error('Select an existing AI player.');
+          const moves = options.moves || computeReachableMoves(p.stationId, p.currentLine, options.roll || 6, (options.roll || 6) === 6);
+          if (!moves.length) throw new Error('No legal candidate moves are available.');
+          const profile = BOT_PROFILES[p.type];
+          const originalRandom = Math.random;
+          if (Number.isFinite(options.seed)) {
+            let seed = options.seed >>> 0;
+            Math.random = () => { seed = (1664525 * seed + 1013904223) >>> 0; return seed / 4294967296; };
+          }
+          try {
+            const result = selectAIMove(p, moves, profile);
+            const target = result.targets.slice().sort((a,b) => blockerAwareDist(result.bestOpt.stationId,a,result.bestOpt.lineId)-blockerAwareDist(result.bestOpt.stationId,b,result.bestOpt.lineId))[0] || 'sheldonian';
+            return { selectedMove: { ...result.bestOpt, path: [...(result.bestOpt.path || [])] }, score: result.bestScore,
+              targets: [...result.targets], objective: target,
+              objectiveDistanceBefore: blockerAwareDist(p.stationId,target,p.currentLine),
+              objectiveDistanceAfter: blockerAwareDist(result.bestOpt.stationId,target,result.bestOpt.lineId),
+              hasFinishedSouvenirs: p.souvenirs.every(x=>x.visited) };
+          } finally { Math.random = originalRandom; }
+        },
+        chooseAIBlockerStationForTest: (playerIndex, seed = 12345) => {
+          const p=state.players[playerIndex]; if(!p) throw new Error('AI player not found.');
+          const originalRandom=Math.random; let x=seed>>>0;
+          Math.random=()=>{x=(1664525*x+1013904223)>>>0;return x/4294967296;};
+          try { return pickAIBlockerStation(p); } finally { Math.random=originalRandom; }
+        },
+        chooseAIBlockerToRemoveForTest: (playerIndex) => {
+          const p=state.players[playerIndex]; if(!p) throw new Error('AI player not found.');
+          return pickAIBlockerToRemove(p);
+        },
+        chooseAIDirectionForHumanForTest: (botIndex, humanIndex, seed = 12345) => {
+          const bot=state.players[botIndex], human=state.players[humanIndex];
+          if(!bot||!human) throw new Error('Both AI and human players must exist.');
+          const originalRandom=Math.random; let x=seed>>>0;
+          Math.random=()=>{x=(1664525*x+1013904223)>>>0;return x/4294967296;};
+          try { return pickAIDirectionForHuman(bot,human); } finally { Math.random=originalRandom; }
+        },
+        runAIBenchmarkForTest: (options = {}) => {
+          const tiers = ['easy','medium','hard'];
+          const targetSets = [
+            ['mansfield','green_templeton','pembroke','westgate','harris_manchester','magdalen'],
+            ['wolfson','keble','st_hildas','somerville','christ_church','linacre'],
+            ['new_college','st_annes','balliol','university_col','exeter','university_parks']
+          ];
+          const summaries = [];
+          for (let game = 0; game < (options.games || 3); game++) {
+            const seedBase = (options.seed || 24681357) + game * 997;
+            const players = tiers.map((type, i) => ({ name: type, type, stationId: 'sheldonian', souvenirs: targetSets[game % targetSets.length].map((stationId,j)=>({stationId,name:`Souvenir ${j+1}`})) }));
+            window.OxfordGameTest.configure({ players, blockers: [] });
+            const stats = players.map(p=>({tier:p.type, turns:0, souvenirs:0, finished:false, finishTurn:null}));
+            let rngState = seedBase >>> 0;
+            const rand = () => { rngState=(1664525*rngState+1013904223)>>>0; return rngState/4294967296; };
+            let winner = null;
+            for (let turn=0; turn<6 && !winner; turn++) {
+              const idx=turn%3, p=state.players[idx], st=stats[idx];
+              if (st.finished) continue;
+              st.turns++;
+              const die=1+Math.floor(rand()*6);
+              const moves=computeReachableMoves(p.stationId,p.currentLine,die,die===6);
+              if (!moves.length) continue;
+              const originalRandom=Math.random;
+              let aiSeed=(seedBase + idx*100003 + st.turns*7919)>>>0;
+              Math.random=()=>{aiSeed=(1664525*aiSeed+1013904223)>>>0;return aiSeed/4294967296;};
+              let chosen;
+              try { chosen=selectAIMove(p,moves,BOT_PROFILES[p.type]).bestOpt; }
+              finally { Math.random=originalRandom; }
+              p.previousLine=p.currentLine; p.currentLine=chosen.lineId; p.stationId=chosen.stationId; recordRecentStation(p,chosen.stationId);
+              p.souvenirs.forEach(s=>{if(!s.visited&&s.stationId===p.stationId)s.visited=true;});
+              st.souvenirs=p.souvenirs.filter(s=>s.visited).length;
+              if (p.souvenirs.every(s=>s.visited) && p.stationId==='sheldonian') {
+                st.finished=true; st.finishTurn=turn+1; winner=p.type;
+              }
+            }
+            summaries.push({game:game+1,winner,turnLimit:6,players:stats});
+          }
+          return summaries;
+        },
         isLegalBlockerDestination,
         computeReachableMoves: (stationId, currentLine, steps, canReopenOnSix = false) =>
           computeReachableMoves(stationId, currentLine, steps, canReopenOnSix).map(m => ({ ...m, path: [...m.path] })),
