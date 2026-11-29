@@ -3715,6 +3715,11 @@
           return null;
         },
         finishTurn: () => finishTurn(),
+        teleportPlayerForTest: (playerId, stationId) => {
+          const target = state.players.find(pl => pl.id === playerId);
+          if (!target) throw new Error(`No player with id ${playerId}.`);
+          teleportPlayer(target, stationId, null);
+        },
         resolveHazardForTest: effectId => {
           const card = HAZARD_CARDS.find(c => c.effect === effectId);
           if (!card) throw new Error(`Unknown hazard effect: ${effectId}`);

@@ -34,7 +34,7 @@
    const report=[
      'THE OXFORD GAME — TEST REPORT',
      `Game build: ${api?.version||'unknown'}`,
-     'Test suite: Phase 3.1 (cumulative regression)',
+     'Test suite: Phase 4 (cumulative regression)',
      `Timestamp: ${new Date().toISOString()}`,
      `Browser: ${navigator.userAgent}`,
      `Results: ${lastResults.length} tests; ${pass} passed; ${fail} failed`,
@@ -226,6 +226,69 @@
    api.resolveHazardForTest('MOVE_ONE_BLOCKER');const s=api.snapshot();
    assert(s.currentIdx===1,`Expected turn to advance to player 2; got ${s.currentIdx}.`);
    assert(s.phase==='ROLL_DIE','No-blocker hazard did not return to normal turn phase.');
+  });
+  test('Teleporting onto a blocked station opens a relocation sequence',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'GA',type:'medium'}],blockers:['bodleian']});
+   api.teleportPlayerForTest(0,'bodleian');const s=api.snapshot();
+   assert(s.players[0].stationId==='bodleian','Player was not moved before blocker relocation.');
+   assert(s.phase==='MOVE_BLOCKER','Blocked teleport destination did not start blocker relocation.');
+   assert(!s.blockers.includes('bodleian'),'Blocker at teleport destination was not reopened.');
+   assert(s.blockerSequence?.source==='teleport arrival','Relocation sequence source was not teleport arrival.');
+  });
+  test('Teleport relocation may place the blocker at the player’s vacated origin',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'GA',type:'medium'}],blockers:['bodleian']});
+   api.teleportPlayerForTest(0,'bodleian');
+   assert(api.isLegalBlockerDestination('carfax'),'Player’s vacated origin was not available for blocker placement.');
+   api.handleBlockerRelocateTap('carfax');const s=api.snapshot();
+   assert(s.blockers.includes('carfax')&&!s.blockers.includes('bodleian'),'Blocker was not moved from destination to vacated origin.');
+   assert(s.blockerSequence===null,'Teleport blocker sequence did not complete.');
+   assert(s.currentIdx===1,'Teleport arrival did not finish the turn after relocation.');
+  });
+  test('Teleport destination remains forbidden during its own blocker relocation',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'GA',type:'medium'}],blockers:['bodleian']});
+   api.teleportPlayerForTest(0,'bodleian');
+   assert(!api.isLegalBlockerDestination('bodleian'),'The occupied teleport destination was legal for blocker placement.');
+   assert(!api.isLegalBlockerDestination('carfax')===false,'Vacated origin should be legal.');
+  });
+  test('Move-one-blocker hazard requires picking up and replacing a blocker',()=>{
+   configure({players:[{name:'Human',type:'human'},{name:'GA',type:'medium'}],blockers:['carfax']});
+   api.resolveHazardForTest('MOVE_ONE_BLOCKER');let s=api.snapshot();
+   assert(s.phase==='MOVE_BLOCKER'&&s.blockerSequence?.remaining===1,'Move-one hazard did not start a one-blocker sequence.');
+   api.handleBlockerRelocateTap('carfax');s=api.snapshot();
+   assert(!s.blockers.includes('carfax')&&s.blockerSequence?.currentFrom==='carfax','Picking up the blocker was not recorded.');
+   api.handleBlockerRelocateTap('abingdon_rd');s=api.snapshot();
+   assert(s.blockers.includes('abingdon_rd')&&!s.blockers.includes('carfax'),'Blocker was not relocated.');
+   assert(s.currentIdx===1&&s.phase==='ROLL_DIE','Turn did not finish after blocker relocation.');
+  });
+  test('Move-all-blockers hazard relocates every original blocker exactly once',()=>{
+   configure({players:[{name:'Human',type:'human'},{name:'GA',type:'medium'}],blockers:['carfax','hinksey_pool']});
+   api.resolveHazardForTest('MOVE_ALL_BLOCKERS');let s=api.snapshot();
+   assert(s.phase==='MOVE_BLOCKER'&&s.blockerSequence?.remaining===2,'Move-all hazard did not require two relocations.');
+   api.handleBlockerRelocateTap('carfax');api.handleBlockerRelocateTap('abingdon_rd');
+   s=api.snapshot();assert(s.blockerSequence?.remaining===1,'First relocation did not decrement remaining count.');
+   api.handleBlockerRelocateTap('hinksey_pool');api.handleBlockerRelocateTap('westgate');s=api.snapshot();
+   assert(s.blockerSequence===null,'Move-all sequence did not complete.');
+   assert(s.blockers.includes('abingdon_rd')&&s.blockers.includes('westgate'),'Both blockers were not relocated to their selected destinations.');
+   assert(!s.blockers.includes('carfax')&&!s.blockers.includes('hinksey_pool'),'Original blocker locations were not cleared.');
+   assert(s.currentIdx===1,'Turn did not advance after all blockers were moved.');
+  });
+  test('Blocker relocation rejects an occupied station and an existing blocker',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'GA',type:'medium'}],blockers:['hinksey_pool','westgate']});
+   api.resolveHazardForTest('MOVE_ONE_BLOCKER');api.handleBlockerRelocateTap('hinksey_pool');
+   api.handleBlockerRelocateTap('carfax');let s=api.snapshot();
+   assert(s.blockerSequence?.remaining===1&&!s.blockers.includes('carfax'),'Occupied station accepted a blocker.');
+   api.handleBlockerRelocateTap('westgate');s=api.snapshot();
+   assert(s.blockerSequence?.remaining===1&&s.blockers.length===1&&s.blockers.includes('westgate')&&s.blockerSequence.currentFrom==='hinksey_pool','Existing Westgate blocker was not preserved, or the rejected placement changed the pending relocation.');
+   api.handleBlockerRelocateTap('abingdon_rd');s=api.snapshot();
+   assert(s.blockers.includes('abingdon_rd')&&s.blockerSequence===null,'A legal destination did not complete relocation.');
+  });
+  test('Blocker relocation cannot use the Sheldonian',()=>{
+   configure({players:[{name:'Human',type:'human'},{name:'GA',type:'medium'}],blockers:['carfax']});
+   api.resolveHazardForTest('MOVE_ONE_BLOCKER');api.handleBlockerRelocateTap('carfax');
+   api.handleBlockerRelocateTap('sheldonian');const s=api.snapshot();
+   assert(s.blockerSequence?.remaining===1&&!s.blockers.includes('sheldonian'),'Sheldonian accepted a blocker.');
+   api.handleBlockerRelocateTap('abingdon_rd');
+   assert(api.snapshot().blockers.includes('abingdon_rd'),'Sequence failed to complete after choosing a legal station.');
   });
  }
 

@@ -13,9 +13,13 @@ Click "Copy test report" to copy the latest complete results, build version,
 browser details and failure messages. Paste that report into your ChatGPT
 conversation when reporting results.
 
-Phase 3.1 corrects the Extra Turn assertion to match the game flow: the hazard sets the flag, finishTurn immediately consumes it to grant the same player another roll, and finishing that extra turn advances to the next player. Phase 3 adds deterministic checks for Hazard effects. Some interactive human
+Phase 4 corrects the Extra Turn assertion to match the game flow: the hazard sets the flag, finishTurn immediately consumes it to grant the same player another roll, and finishing that extra turn advances to the next player. Phase 3 adds deterministic checks for Hazard effects. Some interactive human
 choices are tested up to the point where the game presents the choice; the
 full choice sequences remain candidates for later browser interaction tests.
 
 The suite is a development aid, not proof that every gameplay combination is
 bug-free. Please report any failed test and any unexpected gameplay behaviour.
+
+
+PHASE 4 ADDITIONS
+Seven additional tests exercise blocker and teleport combinations: teleporting onto a blocked station, relocating to a vacated origin, destination reservation, moving one blocker, moving all blockers, and rejection of occupied/already-blocked/Sheldonian destinations. The test-only API includes a guarded teleport helper; it is available only when index.html is opened with ?test=1.
