@@ -3741,6 +3741,20 @@
           if (!el) throw new Error(`Friend choice ${playerId} was not rendered.`);
           el.click();
         },
+        handleGdsBranchTap: stationId => handleGdsBranchTap(stationId),
+        chooseGdsFriendAtStation: stationId => chooseGdsFriendAtStation(stationId),
+        completeGdsFriendSelection: playerId => {
+          const friend = state.players.find(pl => pl.id === playerId);
+          if (!friend) throw new Error(`No player with id ${playerId}.`);
+          completeGdsFriendSelection(friend);
+        },
+        handleGraduateStationTap: stationId => handleGraduateStationTap(stationId),
+        handleDirectStationTap: stationId => handleDirectStationTap(stationId),
+        continueSouvenirArrival: () => {
+          const button = document.getElementById('btn-souvenir-close');
+          if (!button || document.getElementById('modal-souvenir-detail').classList.contains('hidden')) throw new Error('Souvenir arrival acknowledgement is not visible.');
+          button.click();
+        },
         continueEffectSummary: () => {
           const overlay = [...document.querySelectorAll('body > .fixed.inset-0')].find(el => el.querySelector('h3')?.textContent === 'Hazard outcome');
           const button = overlay?.querySelector('button');
@@ -3753,6 +3767,7 @@
           victoryVisible: !document.getElementById('modal-victory').classList.contains('hidden'),
           welcomeVisible: !document.getElementById('modal-welcome').classList.contains('hidden'),
           effectSummaryVisible: [...document.querySelectorAll('body > .fixed.inset-0')].some(el => el.querySelector('h3')?.textContent === 'Hazard outcome'),
+          souvenirArrivalVisible: !document.getElementById('modal-souvenir-detail').classList.contains('hidden'),
           directFriendChooserVisible: [...document.querySelectorAll('body > .fixed.inset-0')].some(el => el.querySelector('h3')?.textContent === 'Ask a friendly player')
         })
       });

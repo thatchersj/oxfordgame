@@ -34,7 +34,7 @@
    const report=[
      'THE OXFORD GAME — TEST REPORT',
      `Game build: ${api?.version||'unknown'}`,
-     'Test suite: Phase 4 (cumulative regression)',
+     'Test suite: Phase 5 (cumulative multi-player and chained-effect regression)',
      `Timestamp: ${new Date().toISOString()}`,
      `Browser: ${navigator.userAgent}`,
      `Results: ${lastResults.length} tests; ${pass} passed; ${fail} failed`,
@@ -289,6 +289,82 @@
    assert(s.blockerSequence?.remaining===1&&!s.blockers.includes('sheldonian'),'Sheldonian accepted a blocker.');
    api.handleBlockerRelocateTap('abingdon_rd');
    assert(api.snapshot().blockers.includes('abingdon_rd'),'Sequence failed to complete after choosing a legal station.');
+  });
+  test('G&D trip moves the drawing player and chosen friend, then ends the turn once',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'Friend',type:'human',stationId:'hinksey_pool'},{name:'Other',type:'medium',stationId:'westgate'}]});
+   api.resolveHazardForTest('GOTO_GDS_FRIEND');
+   assert(api.snapshot().phase==='SELECT_GDS_BRANCH','G&D card did not request a branch choice.');
+   api.handleGdsBranchTap('gds_jericho');
+   assert(api.snapshot().phase==='SELECT_GDS_FRIEND','Branch choice did not advance to friend selection.');
+   api.chooseGdsFriendAtStation('hinksey_pool');
+   const s=api.snapshot();
+   assert(s.players[0].stationId==='gds_jericho'&&s.players[1].stationId==='gds_jericho','Both selected players were not moved to the chosen branch.');
+   assert(s.players[2].stationId==='westgate','An unselected player was moved by the G&D effect.');
+   assert(s.currentIdx===1&&s.phase==='ROLL_DIE','G&D sequence did not finish the drawing player turn exactly once.');
+  });
+  test('G&D waits for a branch blocker relocation before moving the friend',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'Friend',type:'human',stationId:'hinksey_pool'}],blockers:['gds_jericho']});
+   api.resolveHazardForTest('GOTO_GDS_FRIEND');api.handleGdsBranchTap('gds_jericho');api.chooseGdsFriendAtStation('hinksey_pool');
+   let s=api.snapshot();
+   assert(s.players[0].stationId==='gds_jericho','Drawing player did not arrive before blocker relocation.');
+   assert(s.players[1].stationId==='hinksey_pool','Friend moved before the first arrival blocker was resolved.');
+   assert(s.phase==='MOVE_BLOCKER'&&s.blockerSequence?.source==='teleport arrival','Blocked branch did not pause the chained teleport.');
+   api.handleBlockerRelocateTap('carfax');s=api.snapshot();
+   assert(s.players[1].stationId==='gds_jericho','Friend was not moved after blocker relocation completed.');
+   assert(s.blockers.includes('carfax')&&!s.blockers.includes('gds_jericho'),'Branch blocker was not relocated to the vacated origin.');
+   assert(s.currentIdx===1&&s.phase==='ROLL_DIE','G&D chained sequence did not finish the turn after both arrivals.');
+  });
+  test('Summer Eights moves every player to Boathouse Island and finishes once',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'Friend',type:'human',stationId:'hinksey_pool'},{name:'GA',type:'medium',stationId:'westgate'}]});
+   api.resolveHazardForTest('ALL_BOATHOUSE');const s=api.snapshot();
+   assert(s.players.every(p=>p.stationId==='boathouse_island'),'Summer Eights did not move every player to Boathouse Island.');
+   assert(s.currentIdx===1&&s.phase==='ROLL_DIE','Summer Eights did not complete the active turn exactly once.');
+  });
+  test('Summer Eights pauses for the destination blocker before moving the remaining players',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'Friend',type:'human',stationId:'hinksey_pool'},{name:'GA',type:'medium',stationId:'westgate'}],blockers:['boathouse_island']});
+   api.resolveHazardForTest('ALL_BOATHOUSE');let s=api.snapshot();
+   assert(s.players[0].stationId==='boathouse_island','First player did not arrive at Boathouse Island.');
+   assert(s.players[1].stationId==='hinksey_pool'&&s.players[2].stationId==='westgate','Later players moved before the first blocker relocation was resolved.');
+   assert(s.phase==='MOVE_BLOCKER'&&s.blockerSequence?.source==='teleport arrival','Blocked Summer Eights destination did not pause the sequence.');
+   api.handleBlockerRelocateTap('carfax');s=api.snapshot();
+   assert(s.players.every(p=>p.stationId==='boathouse_island'),'Remaining players were not moved after blocker relocation.');
+   assert(s.blockers.includes('carfax')&&!s.blockers.includes('boathouse_island'),'Boathouse blocker was not relocated.');
+   assert(s.currentIdx===1&&s.phase==='ROLL_DIE','Summer Eights chained sequence did not finish exactly once.');
+  });
+  test('Teleport arrival collects a Souvenir and waits for acknowledgement before ending the turn',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax',souvenirs:[{stationId:'westgate',name:'Westgate Souvenir'}]},{name:'GA',type:'medium'}]});
+   api.teleportPlayerForTest(0,'westgate');let s=api.snapshot();
+   assert(s.players[0].souvenirs[0].visited,'Teleport arrival did not collect the matching Souvenir.');
+   assert(api.getUIState().souvenirArrivalVisible,'Souvenir arrival acknowledgement was not displayed.');
+   assert(s.currentIdx===0,'Turn advanced before the Souvenir arrival was acknowledged.');
+   api.continueSouvenirArrival();s=api.snapshot();
+   assert(s.currentIdx===1&&s.phase==='ROLL_DIE','Turn did not advance after Souvenir acknowledgement.');
+  });
+  test('Teleporting to the Sheldonian wins only when all Souvenirs are visited',()=>{
+   configure({players:[{name:'Winner',type:'human',stationId:'carfax',souvenirs:[{stationId:'westgate',name:'Done',visited:true}]},{name:'Other',type:'medium'}]});
+   api.teleportPlayerForTest(0,'sheldonian');let s=api.snapshot();
+   assert(s.phase==='GAME_OVER'&&api.getUIState().victoryVisible,'Player with all Souvenirs visited did not win on reaching the Sheldonian.');
+   configure({players:[{name:'Not Yet',type:'human',stationId:'carfax',souvenirs:[{stationId:'westgate',name:'Still needed',visited:false}]},{name:'Other',type:'medium'}]});
+   api.teleportPlayerForTest(0,'sheldonian');s=api.snapshot();
+   assert(s.phase!=='GAME_OVER'&&!api.getUIState().victoryVisible,'Player with an unvisited Souvenir incorrectly won at the Sheldonian.');
+  });
+  test('A blocker cannot be relocated to an origin still occupied by another player',()=>{
+   configure({players:[{name:'Human',type:'human',stationId:'carfax'},{name:'Friend',type:'human',stationId:'carfax'}],blockers:['bodleian']});
+   api.teleportPlayerForTest(0,'bodleian');let s=api.snapshot();
+   assert(s.phase==='MOVE_BLOCKER','Teleport to blocked destination did not start relocation.');
+   assert(!api.isLegalBlockerDestination('carfax'),'Vacated origin was incorrectly considered free while another player remained there.');
+   api.handleBlockerRelocateTap('carfax');s=api.snapshot();
+   assert(s.blockerSequence?.remaining===1&&!s.blockers.includes('carfax'),'Occupied origin accepted the blocker.');
+   api.handleBlockerRelocateTap('hinksey_pool');s=api.snapshot();
+   assert(s.blockers.includes('hinksey_pool')&&s.blockerSequence===null,'Legal alternative did not complete the teleport blocker sequence.');
+   assert(s.currentIdx===1,'Turn did not finish after the blocker was legally relocated.');
+  });
+  test('A skipped bot in a multiplayer game does not prevent the next eligible player taking a turn',()=>{
+   configure({players:[{name:'Human',type:'human'},{name:'GA',type:'medium',skipNextTurn:true,skipNextTurnReason:{cardTitle:'Lecture Clash'}},{name:'Second Human',type:'human'}]});
+   api.finishTurn();const s=api.snapshot();
+   assert(s.currentIdx===2,'Turn did not pass over the skipped bot to the next eligible player.');
+   assert(s.players[1].skipNextTurn===false,'Skipped bot retained its missed-turn flag.');
+   assert(s.phase==='ROLL_DIE','Turn phase was not restored after skipping the bot.');
   });
  }
 
