@@ -4,13 +4,13 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The Oxford Game — Test Runner</title>
 <style>
-:root{color-scheme:light}*{box-sizing:border-box}body{font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;background:#f3f5f8;color:#172033}.wrap{max-width:900px;margin:0 auto;padding:24px 16px 48px}h1{font-size:1.6rem;margin:0 0 6px}.muted{color:#5d6879}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}button{border:0;border-radius:8px;background:#002147;color:white;padding:11px 16px;font-weight:650;cursor:pointer}button.secondary{background:#e2e8f0;color:#172033}button:disabled{opacity:.5;cursor:wait}.panel{background:white;border:1px solid #dce2ea;border-radius:12px;padding:16px;margin:14px 0}.summary{display:flex;gap:18px;flex-wrap:wrap;font-weight:700}.result{padding:11px 0;border-top:1px solid #e8edf2}.pass{color:#087443}.fail{color:#b42318}.tag{font-size:12px;font-weight:800;letter-spacing:.04em;margin-right:8px}.detail{color:#596579;font-size:13px;margin:3px 0 0 27px}#game-frame{position:absolute;width:1px;height:1px;left:-10000px;border:0}#status{padding:10px 12px;background:#e8eef6;border-radius:8px;color:#24364d}.foot{font-size:13px;color:#5d6879}
+:root{color-scheme:light}*{box-sizing:border-box}body{font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;background:#f3f5f8;color:#172033}.wrap{max-width:900px;margin:0 auto;padding:24px 16px 48px}h1{font-size:1.6rem;margin:0 0 6px}.muted{color:#5d6879}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}button{border:0;border-radius:8px;background:#002147;color:white;padding:11px 16px;font-weight:650;cursor:pointer}button.secondary{background:#e2e8f0;color:#172033}button:disabled{opacity:.5;cursor:wait}.panel{background:white;border:1px solid #dce2ea;border-radius:12px;padding:16px;margin:14px 0}.summary{display:flex;gap:18px;flex-wrap:wrap;font-weight:700}.result{padding:11px 0;border-top:1px solid #e8edf2}.pass{color:#087443}.fail{color:#b42318}.tag{font-size:12px;font-weight:800;letter-spacing:.04em;margin-right:8px}.detail{color:#596579;font-size:13px;margin:3px 0 0 27px}#game-frame{position:absolute;width:1px;height:1px;left:-10000px;border:0}#status{padding:10px 12px;background:#e8eef6;border-radius:8px;color:#24364d}.progress-track{height:14px;background:#e5eaf1;border-radius:999px;overflow:hidden;margin:12px 0 7px}.progress-fill{height:100%;width:0;background:#16734b;transition:width .18s ease}.progress-meta{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:700}.progress-sub{font-size:12px;color:#5d6879;margin-top:5px}.foot{font-size:13px;color:#5d6879}
 </style></head>
 <body><main class="wrap">
 <h1>The Oxford Game — Automated Test Runner</h1>
 <div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules and turn flow. AI diagnostics run independently in a separate game instance. It does not start or alter a normal game.</div>
 <div class="toolbar"><button id="run">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
-<div id="status">Loading the game’s test interface…</div><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div></div>
+<div id="status">Loading the game’s test interface…</div><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file beside <b>index.html</b>. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
 </main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="index.html?test=1"></iframe>
@@ -35,7 +35,7 @@
    const report=[
      'THE OXFORD GAME — TEST REPORT',
      `Game build: ${api?.version||'unknown'}`,
-     'Test suite: Phase 10 regression tests (AI diagnostics are separate)',
+     'Test suite: Phase 11 regression tests (AI diagnostics are separate)',
      `Timestamp: ${new Date().toISOString()}`,
      `Browser: ${navigator.userAgent}`,
      `Results: ${lastResults.length} tests; ${pass} passed; ${fail} failed`,
@@ -55,7 +55,7 @@
  $('download-ai').addEventListener('click',()=>{
    if(!diagnosticsReport){$('diag-status').textContent='Pending — the full report is not ready yet.';return;}
    const blob=new Blob([JSON.stringify(diagnosticsReport,null,2)],{type:'application/json'});
-   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-phase10-matched-ai-diagnostics.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-phase11-fully-crossed-ai-diagnostics.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
  });
  function defineTests(){
   const board=api.getBoard();
@@ -508,11 +508,19 @@
   $('run').disabled=false;$('rerun').disabled=false;
  }
  $('run').addEventListener('click',()=>{startDiagnostics();run();});$('rerun').addEventListener('click',()=>run('failed'));$('diagnostics').addEventListener('click',startDiagnostics);
+ function updateGameProgress(p){
+  const pct=Math.round((p.completed/p.total)*100);
+  $('game-progress-fill').style.width=`${pct}%`;
+  $('game-progress-track').setAttribute('aria-valuenow',String(p.completed));
+  $('game-progress-count').textContent=`${p.completed} / ${p.total} games`;
+  $('game-progress-percent').textContent=`${pct}%`;
+  $('game-progress-detail').textContent=`Seed ${p.seedIndex}/10 · bot arrangement ${p.botPermutation}/6 · Souvenir-set arrangement ${p.setPermutation}/6 · latest game: ${p.winner||'no winner'} after ${p.turns} turns · updated ${new Date().toLocaleTimeString()}`;
+ }
  async function startDiagnostics(){
   if(diagnosticsRunning)return;
   diagnosticsRequested=true;
   if(!diagApi){$('diag-status').textContent='Pending — waiting for the separate diagnostics game instance to load.';return;}
-  diagnosticsRunning=true;diagnosticsReport=null;$('download-ai').disabled=true;$('diagnostics').disabled=true;
+  diagnosticsRunning=true;diagnosticsReport=null;$('download-ai').disabled=true;$('diagnostics').disabled=true;$('game-progress-fill').style.width='0%';$('game-progress-track').setAttribute('aria-valuenow','0');$('game-progress-count').textContent='0 / 360 games';$('game-progress-percent').textContent='0%';$('game-progress-detail').textContent='Preparing controlled comparisons…';
   $('diag-status').textContent='Pending — diagnostics are running in the background…';$('diag-detail').textContent='The regression test runner is independent and can finish or report failures while this continues.';
   // Yield to the browser so the Pending state is painted before the simulations begin.
   await new Promise(resolve=>setTimeout(resolve,30));
@@ -541,12 +549,54 @@
    const endBoathouse=record('sheldonian-endgame-boathouse','hard','boathouse_island',collected);
    scenarios.push({scenario:'sheldonian-endgame-boathouse',summary:`From Boathouse Island, Hard chose ${endBoathouse.selectedMove.stationId}; Sheldonian distance ${endBoathouse.objectiveDistanceBefore.toFixed(1)} → ${endBoathouse.objectiveDistanceAfter.toFixed(1)}.`});
    $('diag-detail').textContent='Controlled decision comparisons complete. Full-game simulations are now running…';
-   const games=await dapi.runAIFullGameBatchForTest({gamesPerTier:60,maxTurns:360,seed:20261129});
-   if(games.length!==60)throw new Error(`Expected 60 complete three-tier races (10 seeds × 6 permutations); got ${games.length}.`);
+   const games=await dapi.runAIFullGameBatchForTest({seedCount:10,maxTurns:360,seed:20261129,onProgress:updateGameProgress});
+   if(games.length!==360)throw new Error(`Expected 360 fully crossed three-tier races (10 seeds × 6 bot permutations × 6 Souvenir-set permutations); got ${games.length}.`);
    const tiers=['easy','medium','hard'],summary={};
    const permutations=[['easy','medium','hard'],['easy','hard','medium'],['medium','easy','hard'],['medium','hard','easy'],['hard','easy','medium'],['hard','medium','easy']];
-   for(let seedIndex=0;seedIndex<10;seedIndex++){const batch=games.slice(seedIndex*6,seedIndex*6+6);if(batch.length!==6||batch.some((g,i)=>g.seed!==20261129+seedIndex*7919||g.permutation!==i+1||g.seatOrder.join(',')!==permutations[i].join(',')))throw new Error(`Matched permutation validation failed for seed batch ${seedIndex+1}.`);}
+   const setPermutations=[[1,2,3],[1,3,2],[2,1,3],[2,3,1],[3,1,2],[3,2,1]];
+   for(let seedIndex=0;seedIndex<10;seedIndex++){
+    const batch=games.slice(seedIndex*36,seedIndex*36+36);
+    if(batch.length!==36)throw new Error(`Seed batch ${seedIndex+1} did not contain 36 games.`);
+    const combinations=new Set();
+    for(let botIndex=0;botIndex<6;botIndex++)for(let setIndex=0;setIndex<6;setIndex++){
+     const g=batch[botIndex*6+setIndex],expectedSets=setPermutations[setIndex];
+     if(g.seed!==20261129+seedIndex*7919||g.permutation!==botIndex+1||g.souvenirSetPermutation!==setIndex+1||g.seatOrder.join(',')!==permutations[botIndex].join(',')||g.seatSouvenirSets.join(',')!==expectedSets.join(','))throw new Error(`Fully crossed assignment validation failed for seed ${seedIndex+1}, bot permutation ${botIndex+1}, set permutation ${setIndex+1}.`);
+     combinations.add(`${g.permutation}/${g.souvenirSetPermutation}`);
+    }
+    if(combinations.size!==36)throw new Error(`Seed batch ${seedIndex+1} does not contain all 36 unique assignment combinations.`);
+    const setDecks={};
+    for(const g of batch)for(const player of g.players){
+     const deck=player.souvenirStations.slice().sort().join(',');
+     if(setDecks[player.souvenirSet]&&setDecks[player.souvenirSet]!==deck)throw new Error(`Souvenir set ${player.souvenirSet} changed within seed ${seedIndex+1}.`);
+     setDecks[player.souvenirSet]=deck;
+    }
+    for(const tier of ['easy','medium','hard'])for(let seat=1;seat<=3;seat++){
+     const seatRows=batch.flatMap(g=>g.players.filter(p=>p.tier===tier&&p.seat===seat));
+     if(seatRows.length!==12)throw new Error(`${tier} did not occupy seat ${seat} exactly 12 times in seed ${seedIndex+1}.`);
+     for(let set=1;set<=3;set++)if(seatRows.filter(p=>p.souvenirSet===set).length!==4)throw new Error(`${tier} seat ${seat} did not receive Souvenir set ${set} exactly four times in seed ${seedIndex+1}.`);
+    }
+    for(const tier of ['easy','medium','hard'])for(let set=1;set<=3;set++){
+     const setRows=batch.flatMap(g=>g.players.filter(p=>p.tier===tier&&p.souvenirSet===set));
+     if(setRows.length!==12)throw new Error(`${tier} did not receive Souvenir set ${set} exactly 12 times in seed ${seedIndex+1}.`);
+    }
+   }
    for(const tier of tiers){const rows=games.map(g=>({...g,player:g.players.find(p=>p.tier===tier)}));if(!rows.every(g=>!!g.player))throw new Error(`${tier} is missing from one or more races.`);const seatDistribution={1:rows.filter(g=>g.player.seat===1).length,2:rows.filter(g=>g.player.seat===2).length,3:rows.filter(g=>g.player.seat===3).length};const souvenirSetDistribution={1:rows.filter(g=>g.player.souvenirSet===1).length,2:rows.filter(g=>g.player.souvenirSet===2).length,3:rows.filter(g=>g.player.souvenirSet===3).length};summary[tier]={games:rows.length,wins:rows.filter(g=>g.winner===tier).length,completed:rows.filter(g=>g.player.finished).length,unfinished:rows.filter(g=>!g.player.finished).length,averageTurns:Math.round(rows.reduce((n,g)=>n+g.player.turns,0)/rows.length*10)/10,averageSouvenirs:Math.round(rows.reduce((n,g)=>n+g.player.souvenirs,0)/rows.length*100)/100,averageHazards:Math.round(rows.reduce((n,g)=>n+g.player.hazards,0)/rows.length*10)/10,averageSkippedTurns:Math.round(rows.reduce((n,g)=>n+g.player.skippedTurns,0)/rows.length*10)/10,seatDistribution,souvenirSetDistribution};}
+   const seatSummary={},souvenirSetSummary={},tierSeatSetSummary={};
+   for(const tier of tiers){
+    seatSummary[tier]={};souvenirSetSummary[tier]={};tierSeatSetSummary[tier]={};
+    for(let seat=1;seat<=3;seat++){
+     const rows=games.map(g=>({...g,player:g.players.find(p=>p.tier===tier)})).filter(g=>g.player.seat===seat);
+     seatSummary[tier][seat]={games:rows.length,wins:rows.filter(g=>g.winner===tier).length,averageSouvenirs:Math.round(rows.reduce((n,g)=>n+g.player.souvenirs,0)/rows.length*100)/100,averageTurns:Math.round(rows.reduce((n,g)=>n+g.player.turns,0)/rows.length*10)/10};
+    }
+    for(let set=1;set<=3;set++){
+     const rows=games.map(g=>({...g,player:g.players.find(p=>p.tier===tier)})).filter(g=>g.player.souvenirSet===set);
+     souvenirSetSummary[tier][set]={games:rows.length,wins:rows.filter(g=>g.winner===tier).length,averageSouvenirs:Math.round(rows.reduce((n,g)=>n+g.player.souvenirs,0)/rows.length*100)/100,averageTurns:Math.round(rows.reduce((n,g)=>n+g.player.turns,0)/rows.length*10)/10};
+    }
+    for(let seat=1;seat<=3;seat++)for(let set=1;set<=3;set++){
+     const rows=games.map(g=>({...g,player:g.players.find(p=>p.tier===tier)})).filter(g=>g.player.seat===seat&&g.player.souvenirSet===set);
+     tierSeatSetSummary[tier][`seat${seat}_set${set}`]={games:rows.length,wins:rows.filter(g=>g.winner===tier).length,averageSouvenirs:Math.round(rows.reduce((n,g)=>n+g.player.souvenirs,0)/rows.length*100)/100,averageTurns:Math.round(rows.reduce((n,g)=>n+g.player.turns,0)/rows.length*10)/10};
+    }
+   }
    const hardRows=games.map(g=>g.hardEndgameTrace);
    const hardDecisions=games.flatMap(g=>g.hardDecisionTrace.filter(x=>!x.event));
    const zeroStepRows=hardDecisions.filter(x=>x.zeroStepAnalysis);
@@ -558,9 +608,9 @@
    const rolloutRows=hardDecisions.filter(x=>x.rolloutPrediction);
    const rolloutCalibration={decisionsWithPrediction:rolloutRows.length,distanceMetric:'Unblocked graph distance measured at candidate start and after five simulated steps; progress is their difference. Comparable within each rollout, but not directly equivalent to live blocker-aware distance.',averageStartingDistance:rolloutRows.length?rolloutRows.reduce((n,x)=>n+x.rolloutPrediction.averageStartingObjectiveDistanceAtCandidate,0)/rolloutRows.length:null,averagePredictedFinalDistance:rolloutRows.length?rolloutRows.reduce((n,x)=>n+x.rolloutPrediction.averageRemainingObjectiveDistanceAfterFiveSteps,0)/rolloutRows.length:null,averagePredictedDistanceProgress:rolloutRows.length?rolloutRows.reduce((n,x)=>n+x.rolloutPrediction.averageUnblockedDistanceProgress,0)/rolloutRows.length:null};
    const hardTraceSummary={hardDecisionCount:hardDecisions.length,sixthSouvenirEvents:hardRows.filter(x=>x.sixthSouvenirEvent).length,hardPlayersReachingSixSouvenirs:games.filter(g=>g.players.find(p=>p.tier==='hard').remaining===0).length,postSixthDecisionCount:hardRows.reduce((n,x)=>n+x.decisionCountAfterSixth,0),hardPlayersReturningToSheldonian:hardRows.filter(x=>x.finishedAtSheldonian).length,targetStability,zeroStepSummary,hazardRecoverySummary,rolloutCalibration};
-   diagnosticsReport={suite:'Phase 10 matched six-permutation full AI diagnostics',gameBuild:dapi.version,createdAt:new Date().toISOString(),decisionDiagnostics:{method:'Controlled production-selector comparisons including three all-Souvenirs-collected endgame positions. Full-game Hard traces capture target continuity, zero-step candidate context, hazard displacement and the next Hard decision. MCTS rollout summaries compare unblocked distance at rollout start and after five simulated steps using the same metric; no extra rollouts or random draws are added.',records,scenarioSummaries:scenarios},fullGameSimulations:{seed:20261129,seedCount:10,gamesPerSeed:6,totalGames:60,turnLimit:360,permutations,seatAssignment:'Souvenir sets are attached to seats, not bots. Each seed uses the same three six-station sets across all six permutations; each bot therefore receives each seat and each seat Souvenir set twice per ten-seed batch.',method:'Sixty head-to-head three-player races: for each of ten seeds, run all six permutations of Easy, Medium and Hard across seats 1–3. Each seat retains its own six-Souvenir set. Each bot appears in every seat twice overall and receives every seat set twice overall. Hard decision traces include target stability, zero-step context, preceding hazard displacements, sixth-Souvenir transition and subsequent decisions. Rollout distance progress is measured consistently within the existing five-step rollout; it is not directly equated with blocker-aware live distance. Diagnostic observations, not a human win-rate prediction.',summary,hardTraceSummary,games}};
-   $('download-ai').disabled=false;$('diag-status').textContent='Ready — full diagnostics report is complete.';$('diag-detail').textContent=`Captured ${records.length} controlled decision records and ${hardTraceSummary.hardDecisionCount} Hard turn decisions across ${games.length} matched-permutation races. Download the combined JSON report.`;
-  }catch(e){$('diag-status').textContent='Failed — diagnostics did not complete.';$('diag-detail').textContent=e?.message||String(e);}
+   diagnosticsReport={suite:'Phase 11 fully crossed seat-and-Souvenir full AI diagnostics',gameBuild:dapi.version,createdAt:new Date().toISOString(),decisionDiagnostics:{method:'Controlled production-selector comparisons including three all-Souvenirs-collected endgame positions. Full-game Hard traces capture target continuity, zero-step candidate context, hazard displacement and the next Hard decision. MCTS rollout summaries compare unblocked distance at rollout start and after five simulated steps using the same metric; no extra rollouts or random draws are added.',records,scenarioSummaries:scenarios},fullGameSimulations:{seed:20261129,seedCount:10,gamesPerSeed:36,totalGames:360,turnLimit:360,permutations,setPermutations,seatAssignment:'Souvenir sets are generated once per seed, then independently permuted across seats for every bot-seat permutation. All six bot arrangements are crossed with all six Souvenir-set arrangements, giving all 36 combinations per seed.',method:'360 head-to-head three-player races: for each of ten seeds, run all six permutations of Easy, Medium and Hard across seats 1–3 crossed with all six permutations of the three fixed six-station Souvenir sets across those seats. Each bot occupies every seat 12 times per seed, receives each Souvenir set 12 times per seed, and each bot/seat/set combination occurs four times per seed. Report individual games and aggregates by bot, seat, Souvenir set, and their cross-tabulation. Hard decision traces include target stability, zero-step context, preceding hazard displacements, sixth-Souvenir transition and subsequent decisions. Rollout distance progress is measured consistently within the existing five-step rollout; it is not directly equated with blocker-aware live distance. Diagnostic observations, not a human win-rate prediction.',summary,seatSummary,souvenirSetSummary,tierSeatSetSummary,hardTraceSummary,games}};
+   $('download-ai').disabled=false;$('diag-status').textContent='Ready — full diagnostics report is complete.';$('diag-detail').textContent=`Captured ${records.length} controlled decision records and ${hardTraceSummary.hardDecisionCount} Hard turn decisions across ${games.length} fully crossed races (10 seeds × 36 assignments). Download the combined JSON report.`;$('game-progress-detail').textContent='All 360 games complete. Full diagnostics report is ready.';
+  }catch(e){$('diag-status').textContent='Failed — diagnostics did not complete.';$('diag-detail').textContent=e?.message||String(e);$('game-progress-detail').textContent='Stopped before completion. Check the error above; completed-game count is retained.';}
   finally{diagnosticsRunning=false;$('diagnostics').disabled=false;}
  }
  $('clear').addEventListener('click',()=>{lastResults=[];$('results').innerHTML='';$('total').textContent='0 tests';$('passed').textContent='0 passed';$('failed').textContent='0 failed';$('status').textContent='Results cleared.';});

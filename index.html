@@ -762,7 +762,7 @@
   <!-- APPLICATION SCRIPT & ENGINE                                           -->
   <!-- ===================================================================== -->
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 13 — Phase 10 Matched Six-Permutation Benchmark";
+    const GAME_BUILD_VERSION = "Engine Audit 13 — Phase 11.1 Fully Crossed Benchmark (Progress + Distance Cache)";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -1201,52 +1201,68 @@
       return base;
     }
 
+    // Pure distance results are reusable while the route graph and blocker layout
+    // are unchanged. Include the complete blocker signature in the key so moves
+    // and hazard-driven blocker changes can never reuse a stale result.
+    const blockerDistanceCache = new Map();
     function blockerAwareDist(fromId, toId, lineId = null, blockerSet = state.blockers) {
-      if (!blockerSet || blockerSet.size === 0) return graphDist(fromId, toId, lineId);
-      if (fromId === toId) return blockerSet.has(toId) ? BLOCKER_DETOUR_COST : 0;
-
-      const src = STATION_MAP.get(fromId);
-      if (!src) return 22;
-      const startLines = lineId ? [lineId] : Array.from(src.lines);
-      const dist = new Map();
-      const pq = [];
-
-      startLines.forEach(l => {
-        const k = `${fromId}@${l}`;
-        dist.set(k, 0);
-        pq.push({ k, c: 0 });
-      });
-
-      while (pq.length) {
-        pq.sort((a, b) => a.c - b.c);
-        const { k, c } = pq.shift();
-        if (c > (dist.get(k) ?? Infinity)) continue;
-        const [sid, lid] = k.split('@');
-        if (sid === toId) return c;
-
-        (ADJACENCY[lid]?.get(sid) || new Set()).forEach(nid => {
-          const stepCost = 1 + (blockerSet.has(nid) ? BLOCKER_DETOUR_COST : 0);
-          const nk = `${nid}@${lid}`;
-          if (c + stepCost < (dist.get(nk) ?? Infinity)) {
-            dist.set(nk, c + stepCost);
-            pq.push({ k: nk, c: c + stepCost });
-          }
-        });
-
-        const stObj = STATION_MAP.get(sid);
-        if (stObj && stObj.lines.size > 1) {
-          stObj.lines.forEach(ol => {
-            if (ol !== lid) {
-              const nk = `${sid}@${ol}`;
-              if (c + SWITCH_PENALTY < (dist.get(nk) ?? Infinity)) {
-                dist.set(nk, c + SWITCH_PENALTY);
-                pq.push({ k: nk, c: c + SWITCH_PENALTY });
-              }
-            }
+      const blockerKey = blockerSet && blockerSet.size
+        ? [...blockerSet].sort().join(',')
+        : '';
+      const cacheKey = `${fromId}|${toId}|${lineId || ''}|${blockerKey}`;
+      if (blockerDistanceCache.has(cacheKey)) return blockerDistanceCache.get(cacheKey);
+      let result;
+      if (!blockerSet || blockerSet.size === 0) {
+        result = graphDist(fromId, toId, lineId);
+      } else if (fromId === toId) {
+        result = blockerSet.has(toId) ? BLOCKER_DETOUR_COST : 0;
+      } else {
+        const src = STATION_MAP.get(fromId);
+        if (!src) {
+          result = 22;
+        } else {
+          const startLines = lineId ? [lineId] : Array.from(src.lines);
+          const dist = new Map();
+          const pq = [];
+          startLines.forEach(l => {
+            const k = `${fromId}@${l}`;
+            dist.set(k, 0);
+            pq.push({ k, c: 0 });
           });
+          let found = false;
+          while (pq.length) {
+            pq.sort((a, b) => a.c - b.c);
+            const { k, c } = pq.shift();
+            if (c > (dist.get(k) ?? Infinity)) continue;
+            const [sid, lid] = k.split('@');
+            if (sid === toId) { result = c; found = true; break; }
+            (ADJACENCY[lid]?.get(sid) || new Set()).forEach(nid => {
+              const stepCost = 1 + (blockerSet.has(nid) ? BLOCKER_DETOUR_COST : 0);
+              const nk = `${nid}@${lid}`;
+              if (c + stepCost < (dist.get(nk) ?? Infinity)) {
+                dist.set(nk, c + stepCost);
+                pq.push({ k: nk, c: c + stepCost });
+              }
+            });
+            const stObj = STATION_MAP.get(sid);
+            if (stObj && stObj.lines.size > 1) {
+              stObj.lines.forEach(ol => {
+                if (ol !== lid) {
+                  const nk = `${sid}@${ol}`;
+                  if (c + SWITCH_PENALTY < (dist.get(nk) ?? Infinity)) {
+                    dist.set(nk, c + SWITCH_PENALTY);
+                    pq.push({ k: nk, c: c + SWITCH_PENALTY });
+                  }
+                }
+              });
+            }
+          }
+          if (!found) result = graphDist(fromId, toId, lineId) + BLOCKER_DETOUR_COST;
         }
       }
-      return graphDist(fromId, toId, lineId) + BLOCKER_DETOUR_COST;
+      if (blockerDistanceCache.size > 40000) blockerDistanceCache.clear();
+      blockerDistanceCache.set(cacheKey, result);
+      return result;
     }
 
     function analyzeBlockerObstruction(player) {
@@ -3799,7 +3815,7 @@
         },
         runAIFullGameBatchForTest: async (options = {}) => {
           const tiers = ['easy','medium','hard'];
-          const gamesPerTier = Math.max(1, Math.min(60, Number(options.gamesPerTier) || 10));
+          const seedCount = Math.max(1, Math.min(20, Number(options.seedCount) || 10));
           const maxTurns = Math.max(120, Math.min(600, Number(options.maxTurns) || 360));
           const baseSeed = (Number(options.seed) || 20261129) >>> 0;
           const results = [];
@@ -3843,13 +3859,26 @@
           };
           try {
             const permutations=[['easy','medium','hard'],['easy','hard','medium'],['medium','easy','hard'],['medium','hard','easy'],['hard','easy','medium'],['hard','medium','easy']];
-            for(let g=0;g<gamesPerTier;g++){
-                const seed=(baseSeed + Math.floor(g/6)*7919)>>>0; let rng=seed;
+            const setPermutations=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
+            let gameNumber=0;
+            for(let seedIndex=0;seedIndex<seedCount;seedIndex++){
+              const seed=(baseSeed + seedIndex*7919)>>>0;
+              // Draw one fixed set of three Souvenir decks per seed. Those exact decks
+              // are then crossed independently with every bot-seat permutation.
+              let setRng=seed;
+              Math.random=()=>{setRng=(1664525*setRng+1013904223)>>>0;return setRng/4294967296;};
+              const targetPool=sample(SOUVENIR_POOL.map(x=>x.id).filter(id=>id!=='sheldonian'),18);
+              const souvenirSets=[0,1,2].map(i=>targetPool.slice(i*6,i*6+6));
+              for(let botPermutationIndex=0;botPermutationIndex<permutations.length;botPermutationIndex++){
+               for(let setPermutationIndex=0;setPermutationIndex<setPermutations.length;setPermutationIndex++){
+                gameNumber++;
+                // Reset the game RNG for each matched pairing so every arrangement
+                // starts from the same seed stream; only the assigned seats/sets vary.
+                let rng=seed;
                 Math.random=()=>{rng=(1664525*rng+1013904223)>>>0;return rng/4294967296;};
-                const targetPool=sample(SOUVENIR_POOL.map(x=>x.id).filter(id=>id!=='sheldonian'),18);
-                const seatTargetSets=[0,1,2].map(i=>targetPool.slice(i*6,i*6+6));
-                const permutation=permutations[g%6];
-                const players=permutation.map((type,seat)=>({id:tiers.indexOf(type),name:`${type}-${seat+1}`,type,color:PLAYER_PALETTE[tiers.indexOf(type)],souvenirSet:seat+1,stationId:'sheldonian',currentLine:null,previousLine:null,souvenirs:seatTargetSets[seat].map((stationId,j)=>({stationId,name:`Souvenir ${j+1}`,visited:false})),recentStations:['sheldonian'],skipNextTurn:false,skipNextTurnReason:null,extraTurn:false}));
+                const permutation=permutations[botPermutationIndex];
+                const setAssignment=setPermutations[setPermutationIndex];
+                const players=permutation.map((type,seat)=>{const setIndex=setAssignment[seat];return {id:tiers.indexOf(type),name:`${type}-${seat+1}`,type,color:PLAYER_PALETTE[tiers.indexOf(type)],souvenirSet:setIndex+1,stationId:'sheldonian',currentLine:null,previousLine:null,souvenirs:souvenirSets[setIndex].map((stationId,j)=>({stationId,name:`Souvenir ${j+1}`,visited:false})),recentStations:['sheldonian'],skipNextTurn:false,skipNextTurnReason:null,extraTurn:false};});
                 state.players=players;state.currentIdx=0;state.blockers=new Set();state.blockerForbiddenStationId=null;state.hazardDeck=buildDeck();state.hazardDiscard=[];state.phase='ROLL_DIE';state.finishOrder=[];
                 for(const pl of players)for(let b=0;b<2;b++){const sid=pickAIBlockerStation(pl);if(sid)state.blockers.add(sid);}
                 const stats=players.map(pl=>({player:pl.name,tier:pl.type,seat:players.indexOf(pl)+1,souvenirSet:pl.souvenirSet,souvenirStations:pl.souvenirs.map(x=>x.stationId),turns:0,rolls:0,moves:0,steps:0,souvenirs:0,hazards:0,skippedTurns:0,revisits:0,finished:false,finishTurn:null,stationId:'sheldonian'}));
@@ -3910,8 +3939,11 @@
                 const hardStats=stats.find(x=>x.tier==='hard');
                 const sixthEvent=hardTrace.find(x=>x.sixthSouvenirEvent)?.sixthSouvenirEvent||null;
                 const postSixthTurns=hardTrace.filter(x=>x.stageBefore==='return-to-sheldonian'&&x.event!=='interchange-hazard');
-                results.push({game:g+1,seed,permutation:g%6+1,seatOrder:players.map(x=>x.type),winner,turns:turn,turnLimit:maxTurns,completed:!!winner,unfinishedReason:winner?null:(turn>=maxTurns?'turn-limit':'no-winner'),extraTurns,hardSeat:players.indexOf(hardPlayer)+1,blockersAtEnd:[...state.blockers],players:stats.map((x,i)=>({...x,souvenirs:players[i].souvenirs.filter(s=>s.visited).length,stationId:players[i].stationId,remaining:players[i].souvenirs.filter(s=>!s.visited).length})),hardDecisionTrace:hardTrace,hardEndgameTrace:{sixthSouvenirEvent:sixthEvent,decisionsAfterSixthSouvenir:postSixthTurns,decisionCountAfterSixth:postSixthTurns.length,finishedAtSheldonian:!!hardStats.finished&&hardPlayer.stationId==='sheldonian'}});
+                results.push({game:gameNumber,seed,permutation:botPermutationIndex+1,souvenirSetPermutation:setPermutationIndex+1,seatOrder:players.map(x=>x.type),seatSouvenirSets:players.map(x=>x.souvenirSet),winner,turns:turn,turnLimit:maxTurns,completed:!!winner,unfinishedReason:winner?null:(turn>=maxTurns?'turn-limit':'no-winner'),extraTurns,hardSeat:players.indexOf(hardPlayer)+1,blockersAtEnd:[...state.blockers],players:stats.map((x,i)=>({...x,souvenirs:players[i].souvenirs.filter(s=>s.visited).length,stationId:players[i].stationId,remaining:players[i].souvenirs.filter(s=>!s.visited).length})),hardDecisionTrace:hardTrace,hardEndgameTrace:{sixthSouvenirEvent:sixthEvent,decisionsAfterSixthSouvenir:postSixthTurns,decisionCountAfterSixth:postSixthTurns.length,finishedAtSheldonian:!!hardStats.finished&&hardPlayer.stationId==='sheldonian'}});
+                if (typeof options.onProgress === 'function') options.onProgress({completed:gameNumber,total:seedCount*36,seed,seedIndex:seedIndex+1,botPermutation:botPermutationIndex+1,setPermutation:setPermutationIndex+1,winner,turns:turn});
                 await new Promise(resolve=>setTimeout(resolve,0));
+               }
+              }
             }
             return results;
           } finally { Math.random=originalRandom; }
