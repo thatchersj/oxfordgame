@@ -56,3 +56,40 @@ PHASE 11.1 PERFORMANCE AND PROGRESS UPDATE
 - The benchmark reports progress after every completed game and yields to the browser between games. This makes progress visible and allows the page to repaint; the yield itself is not a computation speed-up.
 - The cache is intended to reduce repeated route-search work during AI scoring. Actual speed-up depends on how often the same position/blocker layout recurs on the device; no timing claim is made without a browser benchmark.
 - The benchmark still runs all 360 games with the same turn limit, AI profiles, rollout counts and diagnostic trace coverage. No AI strategy or game rules have been changed.
+
+
+THE OXFORD GAME — TESTING PHASE 12
+
+BUILD METADATA
+The game reports this build as:
+Engine Audit 13 — Phase 12 MCTS Decision Audit (Diagnostics Only)
+
+PHASE 12 SCOPE — DIAGNOSTICS ONLY
+Phase 12 investigates why the Hard MCTS bot performs poorly without changing its strategy. It retains the Phase 11.1 fully crossed benchmark: 10 seeds × 6 bot-seat permutations × 6 Souvenir-set permutations = 360 races. The regression tests and asynchronous diagnostics remain separate, and the progress bar continues to update after each completed race.
+
+New Hard decision diagnostics:
+- MCTS score decomposition: records the selected candidate's raw rollout mean, immediate-progress contribution, blocker-detour contribution, hazard-search bonus, reopened-blocker bonus, repeat/reversal penalty, stay penalty, pre-scale total and final candidate score. The top four ranked candidates are retained for comparison.
+- Selected-versus-alternative ranking: records the selected candidate's rank, the leading candidates, their movement and objective-distance context, and the score gap to the best-ranked option.
+- Rollout-versus-observed outcomes: compares each selected rollout's predicted five-step souvenir collection and unblocked-distance progress with what happened across up to the next five Hard decisions in the actual game. This is an indicative comparison, not a controlled replay: opponents, hazards and target changes intervene.
+- Non-obstructed zero-step audit: retains every Hard zero-step decision made when the blocker-path analysis did not report an obstruction, including the full candidate list and score breakdowns. This is intended to isolate stay choices that cannot readily be attributed to the current blocker-path obstruction signal.
+- Interchange and hazard opportunities: records how many legal candidate landings were interchanges, whether Hard selected an interchange, and whether that move actually triggered the existing line-switch/hazard sequence, including the hazard effect.
+
+The diagnostics instrument the existing production selector and existing rollout iterations. They do not add rollout iterations, change random-number consumption, alter candidate ordering, or change any score term. The score decomposition is assembled from the same values used by the existing score formula. No AI behaviour, game rules, benchmark assignments, seed count, turn limit, or game count has been changed.
+
+RUNNING PHASE 12
+1. Upload index.html, tests.html and README.txt together, replacing the Phase 11.1 files.
+2. Open tests.html in Chrome and run the regression tests and diagnostics. Diagnostics remain asynchronous and the progress bar reports completed games out of 360.
+3. Download the AI diagnostics JSON when the status changes to Ready. The JSON includes the Phase 12 score, rollout, zero-step and interchange audit summaries plus detailed Hard decision traces.
+4. The regression suite is unchanged in scope from Phase 11.1; the generated test report reads the build metadata from index.html.
+
+INTERPRETATION NOTES
+- A score term's magnitude is not automatically evidence that it is wrongly weighted. Consider its sign, scale and how it changes across the ranked candidates.
+- Predicted rollout outcomes and actual next-five-decision outcomes are not perfectly comparable. The latter includes opponent turns, hazards, and changing objectives.
+- An interchange landing is only a proxy for hazard opportunity. A hazard is drawn only when the existing line-switch sequence actually runs.
+- Zero-step decisions without a reported blocker obstruction are review cases, not automatically mistakes. Check the complete candidate ranking, line, recent-move penalties and rollout estimate.
+- The benchmark is diagnostic evidence, not a forecast of human win rates.
+
+PHASE 11.1 CONTENT RETAINED
+- Bounded memoization cache for blocker-aware route distances, keyed by origin, destination, line and complete sorted blocker layout.
+- Live progress count, percentage, seed, bot permutation, Souvenir-set permutation, latest game outcome and update time.
+- Browser yield between games so progress can repaint. The yield itself is not a computation speed-up.

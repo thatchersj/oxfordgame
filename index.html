@@ -762,7 +762,7 @@
   <!-- APPLICATION SCRIPT & ENGINE                                           -->
   <!-- ===================================================================== -->
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 13 — Phase 11.1 Fully Crossed Benchmark (Progress + Distance Cache)";
+    const GAME_BUILD_VERSION = "Engine Audit 13 — Phase 12 MCTS Decision Audit (Diagnostics Only)";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -2411,6 +2411,7 @@
         }
         total += rolloutScore - rem.length * 8 - remainingDistance * 1.5;
       }
+      const rawRolloutMean = total / Math.max(1, rollouts);
       if (diagnosticSummary) {
         diagnosticSummary.rollouts = rollouts;
         diagnosticSummary.averageObjectivesCompletedInFiveStepRollout = predictedSouvenirCollections / Math.max(1, rollouts);
@@ -2419,7 +2420,7 @@
         diagnosticSummary.averageStartingObjectiveDistanceAtCandidate = predictedStartingDistance / Math.max(1, rollouts);
         diagnosticSummary.averageUnblockedDistanceProgress = (predictedStartingDistance - predictedRemainingDistance) / Math.max(1, rollouts);
         diagnosticSummary.distanceMetric = 'Unblocked graph distance, measured consistently at rollout start and after five simulated steps';
-        diagnosticSummary.averageRawRolloutScore = total / Math.max(1, rollouts);
+        diagnosticSummary.averageRawRolloutScore = rawRolloutMean;
       }
 
       const blockerDetour = candidateBest - Math.min(...targets.map(t => graphDist(opt.stationId, t, opt.lineId)));
@@ -2429,7 +2430,21 @@
       const reversesRecentMove = recent.length >= 2 && opt.stationId === recent[recent.length - 2];
       const repeatPenalty = repeatCount * 18 + (reversesRecentMove ? 35 : 0);
       const stayPenalty = isStay ? 12 : 0;
-      return (total / Math.max(1, rollouts))
+      if (diagnosticSummary) {
+        const scoreTerms = {
+          rawRolloutMean,
+          immediateProgress: immediateProgress * 14,
+          blockerDetour: -blockerDetour * 3,
+          hazardSearchBonus,
+          reopenedBlockersBonus: reopenBonus,
+          repeatAndReversePenalty: -repeatPenalty,
+          stayPenalty: -stayPenalty
+        };
+        diagnosticSummary.scoreTerms = scoreTerms;
+        diagnosticSummary.finalScoreBeforeHardScale = Object.values(scoreTerms).reduce((sum, value) => sum + value, 0);
+        diagnosticSummary.context = { currentBestBlockerAwareDistance: currentBest, candidateBestBlockerAwareDistance: candidateBest, immediateProgress, unblockedBestDistanceAtCandidate: Math.min(...targets.map(t => graphDist(opt.stationId, t, opt.lineId))), blockerDetour, pathObstructed, hazardUtility, landingIsInterchange: !!isInterchange, reopenedBlockerCount: opt.reopenedBlockers?.length || 0, repeatCount, reversesRecentMove, isStay };
+      }
+      return rawRolloutMean
         + immediateProgress * 14
         - blockerDetour * 3
         + hazardSearchBonus + reopenBonus
@@ -2796,7 +2811,14 @@
             bestObjectiveDistanceAfter: bestAfter,
             bestObjectiveProgress: bestBefore - bestAfter,
             objectiveDistancesAfter,
-            rolloutPrediction: p.type === 'hard' ? rolloutDiagnostics : null
+            rolloutPrediction: p.type === 'hard' ? rolloutDiagnostics : null,
+            scoreBreakdown: p.type === 'hard' ? {
+              ...(rolloutDiagnostics?.scoreTerms || {}),
+              finalScoreBeforeHardScale: rolloutDiagnostics?.finalScoreBeforeHardScale ?? sc,
+              hardScaleFactor: 100,
+              finalCandidateScore: sc,
+              context: rolloutDiagnostics?.context || null
+            } : (hasFinishedSouvenirs ? { endgameScore: sc } : null)
           });
         }
         if (sc > bestScore + 0.0001 ||
@@ -3914,10 +3936,13 @@
                   const activeTargetAfter=closestTarget(pl);
                   const activeTargetDistanceAfter=blockerAwareDist(pl.stationId,activeTargetAfter,pl.currentLine);
                   if(isHard){
-                    const positiveAlternatives=(decision.candidateScores||[]).filter(x=>x.steps>0).sort((a,b)=>b.score-a.score);
+                    const rankedCandidates=(decision.candidateScores||[]).slice().sort((a,b)=>b.score-a.score);
+                    const positiveAlternatives=rankedCandidates.filter(x=>x.steps>0);
                     const stationMeta=STATION_MAP.get(oldStation);
                     const obstruction={pathObstructed:decision.pathObstructed,hazardUtility:decision.hazardUtility};
-                    const row={turn,seat:idx+1,roll,stageBefore:allSouvenirsBefore?'return-to-sheldonian':'souvenir-collection',stationBefore:oldStation,previousDecisionTarget:previousHardTargetAtDecision,activeTargetBefore,activeTargetDistanceBefore,targetChangedSincePreviousDecision:previousHardTargetAtDecision!==null&&previousHardTargetAtDecision!==activeTargetBefore,remainingSouvenirsBefore:pl.souvenirs.length-beforeVisited,selectedMove:chosen.stationId,selectedLine:chosen.lineId,steps:chosen.steps,selectedScore:decision.bestScore,stationAfterMove:pl.stationId,newlyCollectedSouvenir:target?.stationId||null,newlyCollectedCount:newlyCollected,remainingSouvenirsAfter:pl.souvenirs.length-afterVisited,activeTargetAfter,activeTargetDistanceAfter,targetChangedDuringMove:activeTargetBefore!==activeTargetAfter,rolloutPrediction:predicted?{...predicted}:null,precedingHazardDisplacements:pendingHardHazardDisplacements.splice(0),zeroStepAnalysis:chosen.steps===0?{atInterchange:!!stationMeta?.interchange,availableCandidateCount:moves.length,positiveStepCandidateCount:positiveAlternatives.length,selectedLineChanged:chosen.lineId!==oldLine,blockerPathObstructed:obstruction.pathObstructed,hazardUtility:obstruction.hazardUtility,bestPositiveStepAlternative:positiveAlternatives[0]?{stationId:positiveAlternatives[0].stationId,lineId:positiveAlternatives[0].lineId,steps:positiveAlternatives[0].steps,score:positiveAlternatives[0].score}:null,scoreGapToBestPositiveStep:positiveAlternatives.length?decision.bestScore-positiveAlternatives[0].score:null}:null,actualImmediateOutcome:{souvenirsCollected:newlyCollected,activeTargetDistanceAfter,activeTargetDistanceChange:activeTargetDistanceBefore-activeTargetDistanceAfter,allSouvenirsCollected:nowAllSouvenirs,atSheldonian:pl.stationId==='sheldonian'}};
+                    const compactCandidate=x=>({stationId:x.stationId,lineId:x.lineId,steps:x.steps,score:x.score,isStay:x.isStay,bestObjectiveDistanceBefore:x.bestObjectiveDistanceBefore,bestObjectiveDistanceAfter:x.bestObjectiveDistanceAfter,bestObjectiveProgress:x.bestObjectiveProgress,scoreBreakdown:x.scoreBreakdown?{rawRolloutMean:x.scoreBreakdown.rawRolloutMean,immediateProgress:x.scoreBreakdown.immediateProgress,blockerDetour:x.scoreBreakdown.blockerDetour,hazardSearchBonus:x.scoreBreakdown.hazardSearchBonus,reopenedBlockersBonus:x.scoreBreakdown.reopenedBlockersBonus,repeatAndReversePenalty:x.scoreBreakdown.repeatAndReversePenalty,stayPenalty:x.scoreBreakdown.stayPenalty,finalScoreBeforeHardScale:x.scoreBreakdown.finalScoreBeforeHardScale,hardScaleFactor:x.scoreBreakdown.hardScaleFactor,finalCandidateScore:x.scoreBreakdown.finalCandidateScore}:null});
+                    const landingInterchangeCount=rankedCandidates.filter(x=>!!STATION_MAP.get(x.stationId)?.interchange).length;
+                    const row={turn,seat:idx+1,roll,stageBefore:allSouvenirsBefore?'return-to-sheldonian':'souvenir-collection',stationBefore:oldStation,previousDecisionTarget:previousHardTargetAtDecision,activeTargetBefore,activeTargetDistanceBefore,targetChangedSincePreviousDecision:previousHardTargetAtDecision!==null&&previousHardTargetAtDecision!==activeTargetBefore,remainingSouvenirsBefore:pl.souvenirs.length-beforeVisited,selectedMove:chosen.stationId,selectedLine:chosen.lineId,steps:chosen.steps,selectedScore:decision.bestScore,selectedScoreBreakdown:selectedCandidate?.scoreBreakdown||null,selectedCandidateRank:rankedCandidates.findIndex(x=>x.stationId===chosen.stationId&&x.lineId===chosen.lineId)+1,topCandidateRanking:rankedCandidates.slice(0,4).map(compactCandidate),stationAfterMove:pl.stationId,newlyCollectedSouvenir:target?.stationId||null,newlyCollectedCount:newlyCollected,remainingSouvenirsAfter:pl.souvenirs.length-afterVisited,activeTargetAfter,activeTargetDistanceAfter,targetChangedDuringMove:activeTargetBefore!==activeTargetAfter,rolloutPrediction:predicted?{...predicted}:null,precedingHazardDisplacements:pendingHardHazardDisplacements.splice(0),hazardOpportunity:{legalLandingInterchangeCandidates:landingInterchangeCount,selectedLandingIsInterchange:!!STATION_MAP.get(chosen.stationId)?.interchange,selectedLandingLineCount:STATION_MAP.get(chosen.stationId)?.lines.size||0},zeroStepAnalysis:chosen.steps===0?{atInterchange:!!stationMeta?.interchange,availableCandidateCount:moves.length,positiveStepCandidateCount:positiveAlternatives.length,selectedLineChanged:chosen.lineId!==oldLine,blockerPathObstructed:obstruction.pathObstructed,hazardUtility:obstruction.hazardUtility,bestPositiveStepAlternative:positiveAlternatives[0]?compactCandidate(positiveAlternatives[0]):null,scoreGapToBestPositiveStep:positiveAlternatives.length?decision.bestScore-positiveAlternatives[0].score:null,allCandidatesWhenNotObstructed:chosen.steps===0&&!obstruction.pathObstructed?rankedCandidates.map(compactCandidate):null}:null,actualImmediateOutcome:{souvenirsCollected:newlyCollected,activeTargetDistanceAfter,activeTargetDistanceChange:activeTargetDistanceBefore-activeTargetDistanceAfter,allSouvenirsCollected:nowAllSouvenirs,atSheldonian:pl.stationId==='sheldonian'}};
                     previousHardTargetAtDecision=activeTargetAfter;
                     if(nowAllSouvenirs&&!allSouvenirsBefore){row.sixthSouvenirEvent={collectedAt:pl.stationId,turn,returnObjectiveActivated:playerObjectives(pl).length===1&&playerObjectives(pl)[0]==='sheldonian',distanceToSheldonian:blockerAwareDist(pl.stationId,'sheldonian',pl.currentLine)};}
                     hardTrace.push(row);
@@ -3937,6 +3962,14 @@
                 if(winner) stats.find(x=>x.tier===winner).finished=true;
                 const hardPlayer=players.find(x=>x.type==='hard');
                 const hardStats=stats.find(x=>x.tier==='hard');
+                const hardDecisionRows=hardTrace.filter(x=>!x.event);
+                hardDecisionRows.forEach((row,i)=>{
+                  const next=hardDecisionRows.slice(i+1,i+6);
+                  row.actualNextFiveHardDecisions={availableDecisions:next.length,hardSouvenirsCollected:next.reduce((n,x)=>n+(x.newlyCollectedCount||0),0),startingBestObjectiveDistance:row.activeTargetDistanceAfter,endingBestObjectiveDistance:next.length?next[next.length-1].activeTargetDistanceAfter:row.activeTargetDistanceAfter,bestObjectiveDistanceChange:next.length?row.activeTargetDistanceAfter-next[next.length-1].activeTargetDistanceAfter:0,allSouvenirsCollectedWithinWindow:next.some(x=>x.remainingSouvenirsAfter===0),windowEndsAtSheldonian:next.length?next[next.length-1].stationAfterMove==='sheldonian':row.stationAfterMove==='sheldonian',caveat:'Observed next Hard decisions only; intervening opponent turns, hazards and target changes mean this is an outcome comparison, not a controlled five-step replay.'};
+                  const hazardEvent=hardTrace.find(x=>x.event==='interchange-hazard'&&x.turn===row.turn&&x.hazardOwner==='hard');
+                  row.hazardOpportunity.hazardTriggeredAfterThisMove=!!hazardEvent;
+                  row.hazardOpportunity.hazardEffect=hazardEvent?.hazardEffect||null;
+                });
                 const sixthEvent=hardTrace.find(x=>x.sixthSouvenirEvent)?.sixthSouvenirEvent||null;
                 const postSixthTurns=hardTrace.filter(x=>x.stageBefore==='return-to-sheldonian'&&x.event!=='interchange-hazard');
                 results.push({game:gameNumber,seed,permutation:botPermutationIndex+1,souvenirSetPermutation:setPermutationIndex+1,seatOrder:players.map(x=>x.type),seatSouvenirSets:players.map(x=>x.souvenirSet),winner,turns:turn,turnLimit:maxTurns,completed:!!winner,unfinishedReason:winner?null:(turn>=maxTurns?'turn-limit':'no-winner'),extraTurns,hardSeat:players.indexOf(hardPlayer)+1,blockersAtEnd:[...state.blockers],players:stats.map((x,i)=>({...x,souvenirs:players[i].souvenirs.filter(s=>s.visited).length,stationId:players[i].stationId,remaining:players[i].souvenirs.filter(s=>!s.visited).length})),hardDecisionTrace:hardTrace,hardEndgameTrace:{sixthSouvenirEvent:sixthEvent,decisionsAfterSixthSouvenir:postSixthTurns,decisionCountAfterSixth:postSixthTurns.length,finishedAtSheldonian:!!hardStats.finished&&hardPlayer.stationId==='sheldonian'}});
