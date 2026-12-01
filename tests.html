@@ -862,6 +862,45 @@
    const ack=api.turnSimulation.acknowledgeSouvenir(restored);
    assert(ack.snapshot.fields.players[1].stationId==='gds_jericho'&&ack.snapshot.fields.phase==='TURN_COMPLETE'&&!ack.snapshot.fields.pendingTeleportQueue,'Acknowledgement should finish the teleport queue without overwriting its phase.');
   });
+  test('Turn simulation rolls once and generates legal movement options',()=>{
+   configure({seed:701,phase:'ROLL_DIE',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}]});
+   const snap=api.engineState.capture(),before=snap.random.drawCounts.dice,r=api.turnSimulation.rollDie(snap);
+   assert(r.outcome.type==='move-selection-required','A player with legal movement should receive move choices.');
+   assert(r.snapshot.fields.phase==='SELECT_MOVE'&&r.snapshot.fields.dieRoll===r.outcome.roll,'The roll and phase should be persisted.');
+   assert(r.snapshot.fields.reachableMoves.length===r.outcome.moveCount&&r.outcome.moveCount>0,'Legal move candidates should be returned.');
+   assert(r.snapshot.random.drawCounts.dice===before+1&&snap.random.drawCounts.dice===before,'Exactly one cloned dice draw should be consumed.');
+  });
+  test('A six enables blocker reopening in the generated move set',()=>{
+   let seed=1;while(api.random.createStreams(seed).get('dice').nextInt(6)!==5)seed++;
+   configure({seed,phase:'ROLL_DIE',blockers:['blackwells'],players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}]});
+   const r=api.turnSimulation.rollDie(api.engineState.capture());
+   assert(r.outcome.roll===6&&r.outcome.canReopenBlockers,'The deterministic scenario should roll six.');
+   assert(r.snapshot.fields.reachableMoves.some(m=>m.reopenedBlockers.includes('blackwells')),'Six should permit a path through a blocked station.');
+  });
+  test('Dice rolls are reproducible from an identical snapshot',()=>{
+   configure({seed:703,phase:'ROLL_DIE',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}]});
+   const snap=api.engineState.capture(),a=api.turnSimulation.rollDie(snap),b=api.turnSimulation.rollDie(snap);
+   assert(a.outcome.roll===b.outcome.roll,'Identical snapshots should produce identical dice rolls.');
+   assert(JSON.stringify(a.snapshot.random)===JSON.stringify(b.snapshot.random),'Identical snapshots should produce identical random continuation.');
+  });
+  test('Dice simulation rejects calls outside the roll phase',()=>{
+   configure({seed:704,phase:'SELECT_MOVE',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}]});
+   let rejected=false;try{api.turnSimulation.rollDie(api.engineState.capture());}catch(_){rejected=true;}
+   assert(rejected,'A second roll must not be allowed during movement selection.');
+  });
+  test('Dice simulation does not mutate live player state or random streams',()=>{
+   configure({seed:705,phase:'ROLL_DIE',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}]});
+   const before=api.snapshot(),draws=api.random.drawCounts();api.turnSimulation.rollDie(api.engineState.capture());
+   const after=api.snapshot();
+   assert(after.phase===before.phase&&after.players[0].stationId===before.players[0].stationId,'Live game state must remain unchanged.');
+   assert(JSON.stringify(api.random.drawCounts())===JSON.stringify(draws),'Live random streams must remain unchanged.');
+  });
+  test('A player with an uncommitted interchange line gets all served-line movement options',()=>{
+   configure({seed:706,phase:'ROLL_DIE',players:[{id:'p1',name:'One',type:'human',stationId:'green_templeton',currentLine:null,souvenirs:[]}]});
+   const r=api.turnSimulation.rollDie(api.engineState.capture());
+   const lines=new Set(r.snapshot.fields.reachableMoves.map(m=>m.lineId));
+   assert([...api.getBoard().stations.find(st=>st.id==='green_templeton').lines].every(line=>lines.has(line)),'An uncommitted interchange should generate candidates on every served line.');
+  });
   test('Engine-state capture includes simulation fields and excludes runtime callbacks',()=>{
    configure({seed:441,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'rad_cam',visited:false}]}],blockers:['carfax']});
    const snap=api.engineState.capture();

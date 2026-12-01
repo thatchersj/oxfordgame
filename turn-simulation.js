@@ -261,6 +261,38 @@
     return card;
   }
 
+  function rollDie(snapshot) {
+    const next = clone(snapshot), f = next.fields;
+    if (f.phase !== 'ROLL_DIE') fail('The active player is not ready to roll');
+    const player = active(f);
+    const streams = randomFor(next), dice = streams.get('dice');
+    const roll = dice.nextInt(6) + 1;
+    storeRandom(next, streams);
+    f.dieRoll = roll;
+    f.reachableMoves = BOARD.computeReachableMoves(
+      player.stationId, player.currentLine, roll, roll === 6, f.blockers
+    );
+    if (f.reachableMoves.length) {
+      f.phase = 'SELECT_MOVE';
+      return { snapshot: next, outcome: {
+        type: 'move-selection-required', playerId: player.id, roll,
+        moveCount: f.reachableMoves.length,
+        canReopenBlockers: roll === 6,
+        moves: ENGINE.cloneValue(f.reachableMoves)
+      } };
+    }
+    const currentStation = station(player.stationId);
+    if (currentStation.lines.size > 1) {
+      f.phase = 'SELECT_INTERCHANGE';
+      return { snapshot: next, outcome: {
+        type: 'no-legal-moves-interchange-choice', playerId: player.id, roll,
+        lineIds: [...currentStation.lines], canEndTurnWithoutSwitching: true
+      } };
+    }
+    f.phase = 'TURN_COMPLETE';
+    return { snapshot: next, outcome: { type: 'no-legal-moves', playerId: player.id, roll } };
+  }
+
   function chooseInterchangeLine(snapshot, lineId) {
     const next = clone(snapshot), f = next.fields, p = active(f);
     if (!['SELECT_INTERCHANGE', 'SOUVENIR_ACK'].includes(f.phase)) fail('The active player is not choosing an interchange line');
@@ -399,7 +431,7 @@
   }
 
   root.OxfordTurnSimulation = Object.freeze({
-    relocateBlocker, skipRemainingBlockers, chooseInterchangeLine,
+    relocateBlocker, skipRemainingBlockers, rollDie, chooseInterchangeLine,
     acknowledgeSouvenir, resolveHazard, chooseGraduateDestination,
     chooseGdsBranch, chooseGdsFriend, chooseDirectFriend, chooseDirectDestination,
     chooseFurthestDestination, startTeleportQueue, advanceTurn, completeTurn, acknowledgeSkippedTurn

@@ -767,7 +767,7 @@
   <script src="move-simulation.js"></script>
   <script src="turn-simulation.js"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 19 — Milestone 2.6 Choice Hazards and Teleport Queues";
+    const GAME_BUILD_VERSION = "Engine Audit 20 — Milestone 2.7 Dice and Legal Action Generation";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -793,7 +793,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m2-6';
+            const CACHE = 'oxford-game-m2-7';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -3376,6 +3376,7 @@
           simulateMove: (snapshot, move) => window.OxfordMoveSimulation.simulateMove(snapshot, move)
         }),
         turnSimulation: Object.freeze({
+          rollDie: snapshot => window.OxfordTurnSimulation.rollDie(snapshot),
           relocateBlocker: (snapshot, fromId, toId) => window.OxfordTurnSimulation.relocateBlocker(snapshot, fromId, toId),
           skipRemainingBlockers: snapshot => window.OxfordTurnSimulation.skipRemainingBlockers(snapshot),
           chooseInterchangeLine: (snapshot, lineId) => window.OxfordTurnSimulation.chooseInterchangeLine(snapshot, lineId),
