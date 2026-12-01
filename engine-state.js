@@ -115,5 +115,5 @@
     return parsed;
   }
 
-  root.OxfordEngineState = Object.freeze({ SCHEMA, VERSION, STATE_FIELDS, cloneValue, capture, clone, serialize, deserialize });
+  root.OxfordEngineState = Object.freeze({ SCHEMA, VERSION, STATE_FIELDS, cloneValue, capture, clone, validate, serialize, deserialize });
 })(typeof window !== 'undefined' ? window : globalThis);

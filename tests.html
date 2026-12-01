@@ -1034,6 +1034,10 @@
   test('Unknown named AI policies are rejected explicitly',()=>{
    let threw=false;try{api.gameSimulation.runTurn(api.engineState.capture(),{policy:'not-a-policy'});}catch(e){threw=/Unknown Oxford policy/.test(e.message);}assert(threw,'Unknown policy was not rejected.');
   });
+  test('Engine-state validation is exported for production adapters',()=>{
+   assert(typeof frame.contentWindow.OxfordEngineState.validate==='function','Engine-state validate() must be publicly exported.');
+   let rejected=false;try{frame.contentWindow.OxfordEngineState.validate({});}catch(_){rejected=true;}assert(rejected,'Invalid snapshots must be rejected by the exported validator.');
+  });
   test('Legacy adapters expose the actual production Easy, Medium and Hard selectors',()=>{
    for(const name of ['easy','medium','hard']){const p=api.legacyAI.createPolicy(name);assert(typeof p==='function'&&p.policyName==='legacy-'+name,'Missing production adapter '+name);}
   });
