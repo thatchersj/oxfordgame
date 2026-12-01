@@ -1,0 +1,149 @@
+/* Policy-driven Oxford Game runner. Uses the authoritative pure transition modules.
+ * Policies see a redacted observation: only their own Souvenir destinations are visible.
+ * Decision providers are synchronous and may return undefined to pause for a supplied decision.
+ */
+(function (root) {
+  'use strict';
+  const E = root.OxfordEngineState, B = root.OxfordBoardData, M = root.OxfordMoveSimulation, T = root.OxfordTurnSimulation;
+  const fail = message => { throw new Error(message); };
+  const copy = value => E.cloneValue(value);
+  function observation(snapshot, observerId = null) {
+    const view = E.clone(snapshot), f = view.fields;
+    const observerIndex = observerId === null ? f.currentIdx : f.players.findIndex(p => p.id === observerId);
+    if (observerIndex < 0) fail(`Unknown policy observer: ${observerId}`);
+    f.currentIdx = observerIndex;
+    const me = f.players[observerIndex];
+    f.players.forEach(p => { if (p.id !== me.id) p.souvenirs = (p.souvenirs || []).map(s => ({ visited: !!s.visited })); });
+    // Card order and RNG state are engine-private. Public discard/count information
+    // remains available for card counting without exposing the future draw sequence.
+    f.publicHazardDeckCount = Array.isArray(f.hazardDeck) ? f.hazardDeck.length : 0;
+    f.hazardDeck = [];
+    f.botTurnLogs = [];
+    f.telemetryHistory = [];
+    delete view.random;
+    return view;
+  }
+  function distanceToObjective(player, stationId, blockers) {
+    const targets = (player.souvenirs || []).filter(s => !s.visited).map(s => s.stationId);
+    if (!targets.length) targets.push('sheldonian');
+    return Math.min(...targets.map(id => B.blockerAwareDist(stationId, id, null, blockers)));
+  }
+  function defaultPolicy(type, view, options) {
+    const f = view.fields, p = f.players[f.currentIdx];
+    switch (type) {
+      case 'move': return options.moves.slice().sort((a,b) => {
+        const da=distanceToObjective(p,a.stationId,f.blockers), db=distanceToObjective(p,b.stationId,f.blockers);
+        return da-db || b.steps-a.steps || a.stationId.localeCompare(b.stationId);
+      })[0];
+      case 'blocker-source': return options.sources[0];
+      case 'blocker-destination': return options.destinations.slice().sort((a,b) => {
+        const da=distanceToObjective(p,a,f.blockers), db=distanceToObjective(p,b,f.blockers);
+        return db-da || a.localeCompare(b);
+      })[0];
+      case 'interchange': return options.lines.includes(p.currentLine) ? p.currentLine : options.lines[0];
+      case 'graduate-destination':
+      case 'direct-destination':
+      case 'furthest-destination': return options.stations.slice().sort((a,b) => distanceToObjective(p,a,f.blockers)-distanceToObjective(p,b,f.blockers))[0];
+      case 'gds-branch': return 'gds_jericho';
+      case 'gds-friend':
+      case 'direct-friend': return options.players.find(id => id !== p.id);
+      default: return undefined;
+    }
+  }
+  function decide(provider, type, snapshot, options, requireDecision = false, observerId = null) {
+    const view = observation(snapshot, observerId), safeOptions = copy(options);
+    let result;
+    if (typeof provider === 'function') result = provider(type, view, safeOptions);
+    else if (provider && Array.isArray(provider[type]) && provider[type].length) result = provider[type].shift();
+    if (result === undefined && !requireDecision) result = defaultPolicy(type, view, safeOptions);
+    return result;
+  }
+  function legalBlockerDestinations(snapshot) {
+    const f=snapshot.fields, occupied=new Set(f.players.map(p=>p.stationId));
+    return B.STATIONS.map(s=>s.id).filter(id=>B.isLegalBlockerDestination(id,f.blockers,occupied,f.blockerForbiddenStationId||null));
+  }
+  function runTurn(snapshot, config = {}) {
+    if (!E || !B || !M || !T) fail('Load all Oxford simulation modules before game-simulation.js');
+    let current=E.clone(snapshot), transitions=0;
+    const provider=(type,view,opts)=>{
+      const queue=config.decisions?.[type];
+      if(Array.isArray(queue)&&queue.length) return queue.shift();
+      const acting=view.fields.players[view.fields.currentIdx];
+      const policy=config.policies?.[acting.id] || config.policies?.[acting.type] || config.policy;
+      if(typeof policy==='function') return policy(type,view,opts);
+      return undefined;
+    }, max=config.maxTransitions || 250;
+    const trace=[];
+    const record=(name,result)=>{ current=result.snapshot; trace.push({action:name,outcome:copy(result.outcome)}); transitions++; };
+    while (transitions < max) {
+      const f=current.fields, phase=f.phase, p=f.players[f.currentIdx];
+      if (phase==='GAME_OVER') return {snapshot:current,status:'game-over',winner:f.finishOrder?.[0]||p?.id,transitions,trace};
+      if (phase==='ROLL_DIE') { record('roll',T.rollDie(current)); continue; }
+      if (phase==='SELECT_MOVE') {
+        const move=decide(provider,'move',current,{moves:copy(f.reachableMoves)},!!config.requireDecisions);
+        if (!move) return {snapshot:current,status:'decision-required',decision:'move',options:copy(f.reachableMoves),transitions,trace};
+        record('move',M.simulateMove(current,move)); continue;
+      }
+      if (phase==='MOVE_BLOCKER') {
+        const seq=f.blockerSequence, source=decide(provider,'blocker-source',current,{sources:copy(seq.pendingBlockers)},!!config.requireDecisions);
+        if (!source) return {snapshot:current,status:'decision-required',decision:'blocker-source',options:copy(seq.pendingBlockers),transitions,trace};
+        const destinations=legalBlockerDestinations(current), destination=decide(provider,'blocker-destination',current,{from:source,destinations},!!config.requireDecisions);
+        if (!destination) return {snapshot:current,status:'decision-required',decision:'blocker-destination',options:destinations,transitions,trace};
+        record('relocate-blocker',T.relocateBlocker(current,source,destination)); continue;
+      }
+      if (phase==='SOUVENIR_ACK') { record('acknowledge-souvenir',T.acknowledgeSouvenir(current)); continue; }
+      if (phase==='SELECT_INTERCHANGE') {
+        const lines=[...B.STATION_MAP.get(p.stationId).lines], line=decide(provider,'interchange',current,{lines},!!config.requireDecisions);
+        if (!line) return {snapshot:current,status:'decision-required',decision:'interchange',options:lines,transitions,trace};
+        record('choose-interchange',T.chooseInterchangeLine(current,line)); continue;
+      }
+      if (phase==='HAZARD_RESOLUTION') { record('resolve-hazard',T.resolveHazard(current)); continue; }
+      if (phase==='HAZARD_CHOICE') {
+        const effect=f.pendingHazard?.effect;
+        if(effect==='GOTO_ANYWHERE'){
+          const stations=B.STATIONS.map(s=>s.id), id=decide(provider,'graduate-destination',current,{stations},!!config.requireDecisions);
+          if(!id)return {snapshot:current,status:'decision-required',decision:'graduate-destination',options:stations,transitions,trace};
+          record('graduate-destination',T.chooseGraduateDestination(current,id));continue;
+        }
+        if(effect==='GOTO_GDS_FRIEND'){
+          if(!f.gdsSelection){const branch=decide(provider,'gds-branch',current,{branches:['gds_jericho','gds_south','gds_east']},!!config.requireDecisions);if(!branch)return {snapshot:current,status:'decision-required',decision:'gds-branch',options:['gds_jericho','gds_south','gds_east'],transitions,trace};record('gds-branch',T.chooseGdsBranch(current,branch));continue;}
+          const ids=f.players.filter(x=>x.id!==p.id).map(x=>x.id),friend=decide(provider,'gds-friend',current,{players:ids},!!config.requireDecisions);if(!friend)return {snapshot:current,status:'decision-required',decision:'gds-friend',options:ids,transitions,trace};record('gds-friend',T.chooseGdsFriend(current,friend));continue;
+        }
+        if(effect==='DIRECT_ANYWHERE'){
+          if(!f.directSelection){const ids=f.players.filter(x=>x.id!==p.id).map(x=>x.id),friend=decide(provider,'direct-friend',current,{players:ids},!!config.requireDecisions);if(!friend)return {snapshot:current,status:'decision-required',decision:'direct-friend',options:ids,transitions,trace};record('direct-friend',T.chooseDirectFriend(current,friend));continue;}
+          const stations=B.STATIONS.map(s=>s.id),id=decide(provider,'direct-destination',current,{stations,chooserId:f.directSelection.chooserId},!!config.requireDecisions,f.directSelection.chooserId);if(!id)return {snapshot:current,status:'decision-required',decision:'direct-destination',options:stations,transitions,trace};record('direct-destination',T.chooseDirectDestination(current,id));continue;
+        }
+        if(effect==='GOTO_FURTHEST_LINE'){
+          const stations=f.furthestSelection?.stationIds||[],id=decide(provider,'furthest-destination',current,{stations},!!config.requireDecisions);if(!id)return {snapshot:current,status:'decision-required',decision:'furthest-destination',options:stations,transitions,trace};record('furthest-destination',T.chooseFurthestDestination(current,id));continue;
+        }
+        return {snapshot:current,status:'unsupported-choice',effect,transitions,trace};
+      }
+      if (phase==='TURN_SKIP_ACK') {
+        const skipped=T.acknowledgeSkippedTurn(current); record('acknowledge-skipped-turn',skipped);
+        return {snapshot:current,status:'turn-skipped',transitions,trace,skippedPlayerId:skipped.outcome.acknowledgedPlayerId||skipped.outcome.playerId};
+      }
+      if (phase==='TURN_COMPLETE') {
+        const completed=T.completeTurn(current); record('complete-turn',completed);
+        if(current.fields.phase==='GAME_OVER')continue;
+        if(completed.outcome.type==='extra-turn') continue;
+        return {snapshot:current,status:'turn-complete',transitions,trace};
+      }
+      return {snapshot:current,status:'unsupported-phase',phase,transitions,trace};
+    }
+    return {snapshot:current,status:'transition-limit',transitions,trace};
+  }
+  function runGame(snapshot, config = {}) {
+    let current=E.clone(snapshot), turns=0, allTrace=[];
+    const limit=config.maxTurns||500;
+    while(turns<limit && current.fields.phase!=='GAME_OVER'){
+      const result=runTurn(current,{...config,stopAfterTurn:true});
+      current=result.snapshot; allTrace.push(...result.trace.map(x=>({...x,turn:turns+1})));
+      if(result.status==='game-over')break;
+      if(result.status==='turn-skipped'){turns++;continue;}
+      if(result.status!=='turn-complete')return {snapshot:current,status:result.status,turns,transitions:allTrace.length,trace:allTrace,decision:result.decision,options:result.options,phase:result.phase};
+      turns++;
+    }
+    return {snapshot:current,status:current.fields.phase==='GAME_OVER'?'game-over':'turn-limit',winner:current.fields.finishOrder?.[0]||null,turns,transitions:allTrace.length,trace:allTrace};
+  }
+  root.OxfordGameSimulation=Object.freeze({observation,runTurn,runGame,defaultPolicy});
+})(typeof window !== 'undefined' ? window : globalThis);

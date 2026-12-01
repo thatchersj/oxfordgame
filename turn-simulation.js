@@ -299,6 +299,14 @@
     if (f.phase === 'SOUVENIR_ACK') fail('A Souvenir acknowledgement must be completed before choosing a line');
     const st = station(p.stationId);
     if (!st.lines.has(lineId)) fail('Selected line does not serve this interchange');
+    if (p.currentLine === null) {
+      // A teleport may leave a player uncommitted at an interchange. Their next
+      // line choice is a free commitment, not a line switch, so no Hazard is drawn.
+      p.previousLine = null;
+      p.currentLine = lineId;
+      f.phase = 'TURN_COMPLETE';
+      return { snapshot: next, outcome: { type: 'committed-uncommitted-line', playerId: p.id, lineId, hazardDrawn: false } };
+    }
     if (lineId === p.currentLine) {
       f.phase = 'TURN_COMPLETE';
       return { snapshot: next, outcome: { type: 'stayed-on-line', playerId: p.id, lineId, hazardDrawn: false } };
