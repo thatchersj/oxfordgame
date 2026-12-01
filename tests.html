@@ -945,7 +945,7 @@
    assert(JSON.stringify(before)===JSON.stringify(after),'Capture, clone and serialization must not draw randomness.');
   });
   test('Game observations redact every opponent Souvenir station identifier',()=>{
-   configure({players:[{id:'a',type:'easy',stationId:'sheldonian',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',souvenirs:[{stationId:'bodleian',visited:false}]}]});
+   configure({players:[{id:'a',type:'easy',stationId:'sheldonian',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',souvenirs:[{stationId:'bodleian',visited:false}]}],hazardDeck:Array.from({length:70},(_,i)=>({id:'hidden-'+i,effect:'MISS_TURN'}))});
    const view=api.gameSimulation.observation(api.engineState.capture());
    assert(view.fields.players[0].souvenirs[0].stationId==='blackwells','The acting player must retain their own objective.');
    assert(!('stationId' in view.fields.players[1].souvenirs[0]),'Opponent objective station leaked into policy observation.');
@@ -960,7 +960,7 @@
    assert(snap.fields.phase==='ROLL_DIE'&&snap.fields.players[0].stationId==='sheldonian','Runner mutated its input snapshot.');
   });
   test('A turn can pause for an external move decision and resume from a serialised snapshot',()=>{
-   configure({seed:321,players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',previousLine:'green',souvenirs:[]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',previousLine:'green',souvenirs:[]}]});
+   configure({seed:321,players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',previousLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',previousLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
    const paused=api.gameSimulation.runTurn(api.engineState.capture(),{requireDecisions:true});
    assert(paused.status==='decision-required'&&paused.decision==='move','Expected a move decision pause.');
    const restored=api.engineState.deserialize(api.engineState.serialize(paused.snapshot));

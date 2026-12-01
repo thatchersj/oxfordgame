@@ -768,7 +768,7 @@
   <script src="turn-simulation.js"></script>
   <script src="game-simulation.js"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 21 — Milestone 2.8 Policy-Driven Turn and Game Simulation";
+    const GAME_BUILD_VERSION = "Engine Audit 21.1 — Milestone 2.8.1 Regression Fixture Corrections";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -794,7 +794,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m2-8';
+            const CACHE = 'oxford-game-m2-8-1';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
