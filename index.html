@@ -762,8 +762,9 @@
   <!-- APPLICATION SCRIPT & ENGINE                                           -->
   <!-- ===================================================================== -->
   <script src="board-data.js"></script>
+  <script src="random-source.js"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 14.1 — Milestone 2.1 Regression Fix";
+    const GAME_BUILD_VERSION = "Engine Audit 15 — Milestone 2.2 Random Source Injection";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -789,7 +790,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m2-1-1';
+            const CACHE = 'oxford-game-m2-2';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -991,15 +992,22 @@
       botTurnLogs: [],
       telemetryHistory: [],
       finishOrder: [],
-      botTimer: null
+      botTimer: null,
+      randomSources: window.OxfordRandom.createStreams()
     };
 
     const view = { x: 0, y: 0, scale: 1, mode: 'full', dragging: false, lastX: 0, lastY: 0, pinchStart: 0 };
 
-    function shuffle(arr) {
+    function randomFloat(stream = 'ai') { return state.randomSources.get(stream).nextFloat(); }
+    function randomInt(minInclusive, maxInclusive, stream = 'dice') {
+      if (!Number.isInteger(minInclusive) || !Number.isInteger(maxInclusive) || maxInclusive < minInclusive) throw new RangeError('Invalid random integer range');
+      return minInclusive + state.randomSources.get(stream).nextInt(maxInclusive - minInclusive + 1);
+    }
+    function shuffle(arr, stream = 'deal') {
       const a = [...arr];
+      const rng = state.randomSources.get(stream);
       for (let i = a.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = rng.nextInt(i + 1);
         [a[i], a[j]] = [a[j], a[i]];
       }
       return a;
@@ -1008,11 +1016,11 @@
     function buildDeck() {
       const d = [];
       HAZARD_CARDS.forEach(c => { for (let i = 0; i < c.count; i++) d.push({ ...c }); });
-      return shuffle(d);
+      return shuffle(d, 'hazard');
     }
 
     function drawHazard() {
-      if (state.hazardDeck.length === 0) { state.hazardDeck = shuffle(state.hazardDiscard); state.hazardDiscard = []; }
+      if (state.hazardDeck.length === 0) { state.hazardDeck = shuffle(state.hazardDiscard, 'hazard'); state.hazardDiscard = []; }
       const card = state.hazardDeck.pop();
       state.hazardDiscard.push(card);
       document.getElementById('hud-hazard-count').textContent = state.hazardDeck.length;
@@ -1080,6 +1088,7 @@
     }
 
     function initMatch(configs, autoBlockers) {
+      state.randomSources = window.OxfordRandom.createStreams();
       clearTimeout(state.botTimer);
       state.blockers.clear();
       state.hazardDeck = buildDeck();
@@ -1099,10 +1108,10 @@
       state.finishOrder = [];
 
       const handSize = configs.length >= 7 ? 5 : 6;
-      let pool = shuffle(SOUVENIR_POOL);
+      let pool = shuffle(SOUVENIR_POOL, 'deal');
 
       state.players = configs.map((cfg, idx) => {
-        if (pool.length < handSize) pool = shuffle(SOUVENIR_POOL);
+        if (pool.length < handSize) pool = shuffle(SOUVENIR_POOL, 'deal');
         const cards = pool.splice(0, handSize).map(st => ({
           stationId: st.id, name: st.name, lines: Array.from(st.lines), desc: st.desc || 'Historic Oxford college and landmark.', visited: false
         }));
@@ -1306,7 +1315,7 @@
       if (!candidates.length) return 'hinksey_pool';
 
       if (botPlayer.type === 'easy') {
-        const shuffled = shuffle(candidates);
+        const shuffled = shuffle(candidates, 'ai');
         return shuffled[0].id;
       }
 
@@ -1318,7 +1327,7 @@
         if (humanTargets.has(st.id)) score -= 40;
         if (st.id === 'sheldonian') score -= 25;
         if (state.blockers.has(st.id)) score -= 8;
-        if (botPlayer.type === 'medium') score += (Math.random() - 0.5) * 4;
+        if (botPlayer.type === 'medium') score += (randomFloat('ai') - 0.5) * 4;
         if (score > bestScore) { bestScore = score; best = st.id; }
       });
       return best;
@@ -1907,7 +1916,7 @@
       let bestScore = -Infinity;
 
       cands.forEach(st => {
-        let score = (st.interchange ? 4.0 : 1.0) + Math.random() * 2.0;
+        let score = (st.interchange ? 4.0 : 1.0) + randomFloat('ai') * 2.0;
         if (blockerAwareDist(aiPlayer.stationId, st.id, aiPlayer.currentLine, state.blockers) <= 2) score -= 6;
         state.players.forEach(opp => {
           if (opp.id === aiPlayer.id) return;
@@ -1970,7 +1979,7 @@
         const startingDistance = previousDistance;
 
         for (let turn = 0; turn < 5 && rem.length > 0; turn++) {
-          const die = 1 + Math.floor(Math.random() * 6);
+          const die = randomInt(1, 6, 'rollout');
           const options = computeReachableMoves(sId, lId, die, die === 6, state.blockers);
           if (!options.length) break;
 
@@ -2060,7 +2069,7 @@
       if (state.phase !== 'ROLL_DIE') return;
       const p = activePlayer();
       sfx.dice();
-      const d = 1 + Math.floor(Math.random() * 6);
+      const d = randomInt(1, 6, 'dice');
       state.dieRoll = d;
 
       const dieEl = document.getElementById('die-face');
@@ -2348,7 +2357,7 @@
 
       if (bestLine === p.currentLine && pathObstructed && p.type !== 'easy') {
         const altLines = Array.from(st.lines).filter(lid => lid !== p.currentLine);
-        if (altLines.length > 0 && Math.random() < (0.45 + hazardUtility * 0.45)) {
+        if (altLines.length > 0 && randomFloat('ai') < (0.45 + hazardUtility * 0.45)) {
           altLines.sort((a, b) => {
             const da = Math.min(...targets.map(t => blockerAwareDist(p.stationId, t, a, state.blockers)));
             const db = Math.min(...targets.map(t => blockerAwareDist(p.stationId, t, b, state.blockers)));
@@ -2397,7 +2406,7 @@
             : 0;
           const reopenBonus = (opt.reopenedBlockers?.length || 0) * 18;
           const repeatPenalty = recent.filter(sid => sid === opt.stationId).length * 7.5;
-          sc = hit + minD * profile.weights.dist + interBonus + reopenBonus - repeatPenalty + (Math.random() - 0.5) * 2 * profile.noise;
+          sc = hit + minD * profile.weights.dist + interBonus + reopenBonus - repeatPenalty + (randomFloat('ai') - 0.5) * 2 * profile.noise;
         }
         if (includeDiagnostics) {
           const objectiveDistancesAfter = targets.map(target => ({
@@ -3242,6 +3251,9 @@
         exportType: 'Oxford Game full match diagnostics',
         exportedAt: new Date().toISOString(),
         gameVersion: GAME_BUILD_VERSION,
+        randomAlgorithm: window.OxfordRandom.algorithm,
+        randomSeed: state.randomSources.seed,
+        randomStreamDrawCounts: Object.fromEntries(window.OxfordRandom.STREAM_NAMES.map(name => [name, state.randomSources.get(name).getDrawCount()])),
         phase: state.phase,
         currentPlayerIndex: state.currentIdx,
         dieRoll: state.dieRoll,
@@ -3345,6 +3357,11 @@
       });
       window.OxfordGameTest = Object.freeze({
         version: GAME_BUILD_VERSION,
+        random: Object.freeze({
+          createStreams: seed => window.OxfordRandom.createStreams(seed),
+          drawCounts: () => Object.fromEntries(window.OxfordRandom.STREAM_NAMES.map(name => [name, state.randomSources.get(name).getDrawCount()])),
+          sample: (seed, stream, count = 5) => { const source=window.OxfordRandom.createStreams(seed).get(stream); return Array.from({length:count}, () => source.nextFloat()); }
+        }),
         getBoard: () => ({
           stations: STATIONS.map(s => ({ id: s.id, name: s.name, type: s.type, lines: [...s.lines] })),
           lines: Object.keys(LINES),
@@ -3362,6 +3379,7 @@
             window.OxfordBoardData.isLegalBlockerDestination(stationId, new Set(blockers || []), new Set(occupied || []), reserved)
         }),
         configure: config => {
+          state.randomSources = window.OxfordRandom.createStreams(Number.isFinite(config.seed) ? config.seed : undefined);
           clearTimeout(state.botTimer);
           state.botTimer = null;
           clearTransientGameOverlays();
@@ -3402,7 +3420,8 @@
           return { phase: state.phase, currentIdx: state.currentIdx, players: state.players.length, blockers: [...state.blockers] };
         },
         snapshot: () => ({
-          phase: state.phase, currentIdx: state.currentIdx,
+          phase: state.phase, currentIdx: state.currentIdx, randomSeed: state.randomSources.seed,
+          randomStreamDrawCounts: Object.fromEntries(window.OxfordRandom.STREAM_NAMES.map(name => [name, state.randomSources.get(name).getDrawCount()])),
           players: state.players.map(clonePlayer), blockers: [...state.blockers],
           blockerSequence: state.blockerSequence ? { ...state.blockerSequence, pendingBlockers: [...state.blockerSequence.pendingBlockers], movedPairs: [...state.blockerSequence.movedPairs] } : null,
           hazardDeckCount: state.hazardDeck.length, hazardDiscardCount: state.hazardDiscard.length,
@@ -3414,11 +3433,8 @@
           const moves = options.moves || computeReachableMoves(p.stationId, p.currentLine, options.roll || 6, (options.roll || 6) === 6, state.blockers);
           if (!moves.length) throw new Error('No legal candidate moves are available.');
           const profile = BOT_PROFILES[p.type];
-          const originalRandom = Math.random;
-          if (Number.isFinite(options.seed)) {
-            let seed = options.seed >>> 0;
-            Math.random = () => { seed = (1664525 * seed + 1013904223) >>> 0; return seed / 4294967296; };
-          }
+          const originalRandomSources = state.randomSources;
+          if (Number.isFinite(options.seed)) state.randomSources = window.OxfordRandom.createStreams(options.seed);
           try {
             const result = selectAIMove(p, moves, profile, true);
             const target = result.targets.slice().sort((a,b) => blockerAwareDist(result.bestOpt.stationId,a,result.bestOpt.lineId, state.blockers)-blockerAwareDist(result.bestOpt.stationId,b,result.bestOpt.lineId, state.blockers))[0] || 'sheldonian';
@@ -3431,13 +3447,12 @@
               recentStations: [...(p.recentStations || [])],
               blockers: [...state.blockers],
               hasFinishedSouvenirs: p.souvenirs.every(x=>x.visited) };
-          } finally { Math.random = originalRandom; }
+          } finally { state.randomSources = originalRandomSources; }
         },
         chooseAIBlockerStationForTest: (playerIndex, seed = 12345) => {
           const p=state.players[playerIndex]; if(!p) throw new Error('AI player not found.');
-          const originalRandom=Math.random; let x=seed>>>0;
-          Math.random=()=>{x=(1664525*x+1013904223)>>>0;return x/4294967296;};
-          try { return pickAIBlockerStation(p); } finally { Math.random=originalRandom; }
+          const originalRandomSources=state.randomSources; state.randomSources=window.OxfordRandom.createStreams(seed);
+          try { return pickAIBlockerStation(p); } finally { state.randomSources=originalRandomSources; }
         },
         chooseAIBlockerToRemoveForTest: (playerIndex) => {
           const p=state.players[playerIndex]; if(!p) throw new Error('AI player not found.');
@@ -3446,9 +3461,8 @@
         chooseAIDirectionForHumanForTest: (botIndex, humanIndex, seed = 12345) => {
           const bot=state.players[botIndex], human=state.players[humanIndex];
           if(!bot||!human) throw new Error('Both AI and human players must exist.');
-          const originalRandom=Math.random; let x=seed>>>0;
-          Math.random=()=>{x=(1664525*x+1013904223)>>>0;return x/4294967296;};
-          try { return pickAIDirectionForHuman(bot,human); } finally { Math.random=originalRandom; }
+          const originalRandomSources=state.randomSources; state.randomSources=window.OxfordRandom.createStreams(seed);
+          try { return pickAIDirectionForHuman(bot,human); } finally { state.randomSources=originalRandomSources; }
         },
         runAIFullGameBatchForTest: async (options = {}) => {
           const tiers = ['easy','medium','hard'];
@@ -3456,8 +3470,8 @@
           const maxTurns = Math.max(120, Math.min(600, Number(options.maxTurns) || 360));
           const baseSeed = (Number(options.seed) || 20261129) >>> 0;
           const results = [];
-          const originalRandom = Math.random;
-          const sample = (arr, n) => { const a=[...arr]; for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a.slice(0,n); };
+          const originalRandomSources = state.randomSources;
+          const sample = (arr, n) => { const a=[...arr]; const rng=state.randomSources.get('benchmark'); for(let i=a.length-1;i>0;i--){const j=rng.nextInt(i+1);[a[i],a[j]]=[a[j],a[i]];} return a.slice(0,n); };
           const visit = (pl, sid) => { pl.stationId=sid; const st=STATION_MAP.get(sid); pl.currentLine=st?.lines.size>1?null:(st?[...st.lines][0]:null); recordRecentStation(pl,sid); const target=pl.souvenirs.find(x=>!x.visited&&x.stationId===sid); if(target)target.visited=true; return target; };
           const teleport = (pl, sid, mover=pl) => { pl.stationId=sid; if(state.blockers.has(sid))relocate(mover,[sid],sid); return visit(pl,sid); };
           const relocate = (actor, sourceIds, forbidden=null) => {
@@ -3502,8 +3516,7 @@
               const seed=(baseSeed + seedIndex*7919)>>>0;
               // Draw one fixed set of three Souvenir decks per seed. Those exact decks
               // are then crossed independently with every bot-seat permutation.
-              let setRng=seed;
-              Math.random=()=>{setRng=(1664525*setRng+1013904223)>>>0;return setRng/4294967296;};
+              state.randomSources = window.OxfordRandom.createStreams(seed);
               const targetPool=sample(SOUVENIR_POOL.map(x=>x.id).filter(id=>id!=='sheldonian'),18);
               const souvenirSets=[0,1,2].map(i=>targetPool.slice(i*6,i*6+6));
               for(let botPermutationIndex=0;botPermutationIndex<permutations.length;botPermutationIndex++){
@@ -3511,8 +3524,7 @@
                 gameNumber++;
                 // Reset the game RNG for each matched pairing so every arrangement
                 // starts from the same seed stream; only the assigned seats/sets vary.
-                let rng=seed;
-                Math.random=()=>{rng=(1664525*rng+1013904223)>>>0;return rng/4294967296;};
+                state.randomSources = window.OxfordRandom.createStreams(seed);
                 const permutation=permutations[botPermutationIndex];
                 const setAssignment=setPermutations[setPermutationIndex];
                 const players=permutation.map((type,seat)=>{const setIndex=setAssignment[seat];return {id:tiers.indexOf(type),name:`${type}-${seat+1}`,type,color:PLAYER_PALETTE[tiers.indexOf(type)],souvenirSet:setIndex+1,stationId:'sheldonian',currentLine:null,previousLine:null,souvenirs:souvenirSets[setIndex].map((stationId,j)=>({stationId,name:`Souvenir ${j+1}`,visited:false})),recentStations:['sheldonian'],skipNextTurn:false,skipNextTurnReason:null,extraTurn:false};});
@@ -3525,7 +3537,7 @@
                 while(turn<maxTurns&&!winner){
                   const idx=state.currentIdx,pl=players[idx],st=stats[idx]; turn++;st.turns++;
                   if(pl.skipNextTurn){pl.skipNextTurn=false;pl.skipNextTurnReason=null;st.skippedTurns++;state.currentIdx=(idx+1)%3;continue;}
-                  const roll=1+Math.floor(Math.random()*6);st.rolls++;
+                  const roll=randomInt(1,6,'dice');st.rolls++;
                   const moves=computeReachableMoves(pl.stationId,pl.currentLine,roll,roll===6, state.blockers);
                   if(!moves.length){state.currentIdx=(idx+1)%3;continue;}
                   const isHard=pl.type==='hard';
@@ -3567,7 +3579,7 @@
                   if(station?.interchange&&station.lines.size>1){
                     const targets=playerObjectives(pl);const {pathObstructed,hazardUtility}=analyzeBlockerObstruction(pl);let bestLine=pl.currentLine;let bestD=Math.min(...targets.map(t=>blockerAwareDist(pl.stationId,t,pl.currentLine, state.blockers)));
                     for(const line of station.lines){if(line===pl.currentLine)continue;const d=Math.min(...targets.map(t=>blockerAwareDist(pl.stationId,t,line, state.blockers)));const threshold=pathObstructed?(0.4-hazardUtility*2.0):2.1;if(d+threshold<bestD){bestD=d;bestLine=line;}}
-                    if(bestLine===pl.currentLine&&pathObstructed&&pl.type!=='easy'){const alternatives=[...station.lines].filter(line=>line!==pl.currentLine);if(alternatives.length&&Math.random()<(0.45+hazardUtility*0.45)){alternatives.sort((a,b)=>Math.min(...targets.map(t=>blockerAwareDist(pl.stationId,t,a, state.blockers)))-Math.min(...targets.map(t=>blockerAwareDist(pl.stationId,t,b, state.blockers))));bestLine=alternatives[0];}}
+                    if(bestLine===pl.currentLine&&pathObstructed&&pl.type!=='easy'){const alternatives=[...station.lines].filter(line=>line!==pl.currentLine);if(alternatives.length&&randomFloat('ai')<(0.45+hazardUtility*0.45)){alternatives.sort((a,b)=>Math.min(...targets.map(t=>blockerAwareDist(pl.stationId,t,a, state.blockers)))-Math.min(...targets.map(t=>blockerAwareDist(pl.stationId,t,b, state.blockers))));bestLine=alternatives[0];}}
                     if(bestLine!==pl.currentLine){pl.previousLine=pl.currentLine;pl.currentLine=bestLine;const card=drawHazard();st.hazards++;const hardActor=players.find(x=>x.type==='hard');const hardSeat=players.indexOf(hardActor)+1;const hardStationBeforeHazard=hardActor.stationId;const hardLineBeforeHazard=hardActor.currentLine;const hardVisitedBeforeHazard=hardActor.souvenirs.filter(x=>x.visited).length;const hardTargetBeforeHazard=closestTarget(hardActor);const actorVisitedBeforeHazard=pl.souvenirs.filter(x=>x.visited).length;const h=hazard(pl,card.effect);if(h.extra){pl.extraTurn=true;extraTurns++;}const hardVisitedAfterHazard=hardActor.souvenirs.filter(x=>x.visited).length;const hardSixthCollectedByHazard=hardVisitedBeforeHazard<6&&hardVisitedAfterHazard===6;if(hardActor.stationId!==hardStationBeforeHazard||hardVisitedAfterHazard!==hardVisitedBeforeHazard||pl.type==='hard'){const targetAfterHazard=closestTarget(hardActor);const displacement={turn,hazardOwner:pl.type,hazardEffect:card.effect,stationBefore:hardStationBeforeHazard,stationAfter:hardActor.stationId,wasDisplaced:hardActor.stationId!==hardStationBeforeHazard,activeTargetBefore:hardTargetBeforeHazard,activeTargetAfter:targetAfterHazard,targetDistanceBefore:blockerAwareDist(hardStationBeforeHazard,hardTargetBeforeHazard,hardLineBeforeHazard, state.blockers),targetDistanceAfter:blockerAwareDist(hardActor.stationId,targetAfterHazard,hardActor.currentLine, state.blockers),sheldonianDistanceBefore:blockerAwareDist(hardStationBeforeHazard,'sheldonian',hardLineBeforeHazard, state.blockers),sheldonianDistanceAfter:blockerAwareDist(hardActor.stationId,'sheldonian',hardActor.currentLine, state.blockers),souvenirsCollectedByHazard:hardVisitedAfterHazard-hardVisitedBeforeHazard};if(displacement.wasDisplaced||displacement.souvenirsCollectedByHazard>0)pendingHardHazardDisplacements.push(displacement);hardTrace.push({turn,seat:hardSeat,stageBefore:hardVisitedBeforeHazard===6?'return-to-sheldonian':'souvenir-collection',event:'interchange-hazard',hazardOwner:pl.type,hazardEffect:card.effect,stationBeforeHazard:hardStationBeforeHazard,stationAfterHazard:hardActor.stationId,activeTargetBefore:hardTargetBeforeHazard,activeTargetAfter:targetAfterHazard,souvenirsCollectedByHazard:hardVisitedAfterHazard-hardVisitedBeforeHazard,remainingSouvenirsAfterHazard:6-hardVisitedAfterHazard,hardDisplacement:displacement,sixthSouvenirEvent:hardSixthCollectedByHazard?{collectedAt:hardActor.stationId,turn,source:'hazard',returnObjectiveActivated:playerObjectives(hardActor).length===1&&playerObjectives(hardActor)[0]==='sheldonian',distanceToSheldonian:blockerAwareDist(hardActor.stationId,'sheldonian',hardActor.currentLine, state.blockers)}:null});}}
                   }
                   if(pl.souvenirs.every(x=>x.visited)&&pl.stationId==='sheldonian'){winner=pl.type;st.finished=true;st.finishTurn=turn;break;}
@@ -3594,7 +3606,7 @@
               }
             }
             return results;
-          } finally { Math.random=originalRandom; }
+          } finally { state.randomSources = originalRandomSources; }
         },
         runAIBenchmarkForTest: (options = {}) => {
           const tiers = ['easy','medium','hard'];
@@ -3609,22 +3621,20 @@
             const players = tiers.map((type, i) => ({ name: type, type, stationId: 'sheldonian', souvenirs: targetSets[game % targetSets.length].map((stationId,j)=>({stationId,name:`Souvenir ${j+1}`})) }));
             window.OxfordGameTest.configure({ players, blockers: [] });
             const stats = players.map(p=>({tier:p.type, turns:0, souvenirs:0, finished:false, finishTurn:null}));
-            let rngState = seedBase >>> 0;
-            const rand = () => { rngState=(1664525*rngState+1013904223)>>>0; return rngState/4294967296; };
+            state.randomSources = window.OxfordRandom.createStreams(seedBase);
             let winner = null;
             for (let turn=0; turn<6 && !winner; turn++) {
               const idx=turn%3, p=state.players[idx], st=stats[idx];
               if (st.finished) continue;
               st.turns++;
-              const die=1+Math.floor(rand()*6);
+              const die=randomInt(1,6,'dice');
               const moves=computeReachableMoves(p.stationId,p.currentLine,die,die===6, state.blockers);
               if (!moves.length) continue;
-              const originalRandom=Math.random;
-              let aiSeed=(seedBase + idx*100003 + st.turns*7919)>>>0;
-              Math.random=()=>{aiSeed=(1664525*aiSeed+1013904223)>>>0;return aiSeed/4294967296;};
+              const originalDecisionSources=state.randomSources;
+              state.randomSources=window.OxfordRandom.createStreams((seedBase + idx*100003 + st.turns*7919)>>>0);
               let chosen;
               try { chosen=selectAIMove(p,moves,BOT_PROFILES[p.type]).bestOpt; }
-              finally { Math.random=originalRandom; }
+              finally { state.randomSources=originalDecisionSources; }
               p.previousLine=p.currentLine; p.currentLine=chosen.lineId; p.stationId=chosen.stationId; recordRecentStation(p,chosen.stationId);
               p.souvenirs.forEach(s=>{if(!s.visited&&s.stationId===p.stationId)s.visited=true;});
               st.souvenirs=p.souvenirs.filter(s=>s.visited).length;
