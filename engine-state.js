@@ -14,7 +14,8 @@
     'blockerMovesLeft', 'blockerActorId', 'blockerSequence',
     'blockerSequenceCounter', 'blockerForbiddenStationId', 'pickedUpBlocker',
     'reopeningFromSix', 'beaconStationId', 'actionLog', 'botTurnLogs',
-    'telemetryHistory', 'finishOrder', 'pendingArrival', 'pendingTurnSkipAcknowledgement'
+    'telemetryHistory', 'finishOrder', 'pendingArrival', 'pendingTurnSkipAcknowledgement',
+    'pendingTeleportQueue', 'pendingTeleportMoverId'
   ]);
 
   function cloneValue(value, seen = new WeakMap()) {

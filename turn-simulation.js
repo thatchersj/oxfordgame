@@ -102,6 +102,97 @@
     return { snapshot: next, outcome: { type: 'next-player', playerId: previous.id, skipped, safetyLimitReached: true } };
   }
 
+  const GDS_BRANCHES = new Set(['gds_jericho', 'gds_south', 'gds_east']);
+
+  function rememberStation(player, stationId) {
+    if (!Array.isArray(player.recentStations)) player.recentStations = [];
+    player.recentStations.push(stationId);
+    if (player.recentStations.length > 6) player.recentStations.splice(0, player.recentStations.length - 6);
+  }
+
+  function arrivalResult(fields, player, stationId, teleport) {
+    const souvenir = player.souvenirs.find(card => !card.visited && card.stationId === stationId);
+    if (souvenir) souvenir.visited = true;
+    if (player.souvenirs.every(card => card.visited) && stationId === 'sheldonian') {
+      fields.phase = 'GAME_OVER';
+      fields.pendingArrival = null;
+      fields.pendingTeleportQueue = null;
+      fields.pendingTeleportMoverId = null;
+      fields.finishOrder ||= [];
+      if (!fields.finishOrder.includes(player.id)) fields.finishOrder.push(player.id);
+      return { type: 'victory', playerId: player.id, stationId };
+    }
+    if (souvenir) {
+      fields.pendingArrival = { playerId: player.id, stationId, souvenirStationId: stationId, teleport: !!teleport };
+      fields.phase = 'SOUVENIR_ACK';
+      return { type: 'souvenir-acknowledgement-required', playerId: player.id, stationId };
+    }
+    fields.pendingArrival = null;
+    fields.phase = teleport ? 'TELEPORT_CONTINUATION' : 'TURN_COMPLETE';
+    return { type: teleport ? 'teleport-arrival-complete' : 'arrival-complete', playerId: player.id, stationId };
+  }
+
+  function continueTeleportQueue(fields) {
+    const queue = fields.pendingTeleportQueue || [];
+    while (queue.length) {
+      const entry = queue.shift();
+      const player = fields.players.find(item => item.id === entry.playerId);
+      if (!player) fail(`Teleport queue references unknown player: ${entry.playerId}`);
+      const destination = station(entry.stationId);
+      // Teleport movement takes effect before blocker placement, freeing the origin.
+      player.stationId = entry.stationId;
+      player.currentLine = destination.lines.size > 1 ? null : [...destination.lines][0];
+      rememberStation(player, entry.stationId);
+      if (fields.blockers.has(entry.stationId)) {
+        fields.blockers.delete(entry.stationId);
+        fields.blockerForbiddenStationId = entry.stationId;
+        fields.blockerSequenceCounter = (fields.blockerSequenceCounter || 0) + 1;
+        fields.blockerSequence = {
+          id: fields.blockerSequenceCounter, actorId: fields.pendingTeleportMoverId || player.id,
+          source: 'teleport arrival', remaining: 1, pendingBlockers: [entry.stationId],
+          reopened: true, sourceStations: [entry.stationId], currentFrom: null,
+          movedPairs: [], startedAt: null
+        };
+        fields.blockerMovesLeft = 1;
+        fields.blockerActorId = fields.pendingTeleportMoverId || player.id;
+        fields.pickedUpBlocker = REOPENED_SIX;
+        fields.reopeningFromSix = true;
+        fields.pendingArrival = { playerId: player.id, stationId: entry.stationId, teleport: true };
+        fields.phase = 'MOVE_BLOCKER';
+        return { type: 'teleport-blocker-relocation-required', playerId: player.id, stationId: entry.stationId };
+      }
+      const outcome = arrivalResult(fields, player, entry.stationId, true);
+      if (outcome.type === 'victory' || outcome.type === 'souvenir-acknowledgement-required') return outcome;
+      // Continue immediately to the next queued player.
+    }
+    fields.pendingTeleportQueue = null;
+    fields.pendingTeleportMoverId = null;
+    fields.pendingArrival = null;
+    fields.phase = 'TURN_COMPLETE';
+    return { type: 'teleport-queue-complete' };
+  }
+
+  function startTeleportQueue(snapshot, entries, moverId) {
+    const next = clone(snapshot), f = next.fields;
+    if (!Array.isArray(entries) || !entries.length) fail('A teleport queue needs at least one arrival');
+    f.pendingTeleportQueue = entries.map(entry => ({ playerId: entry.playerId, stationId: entry.stationId }));
+    f.pendingTeleportMoverId = moverId ?? active(f).id;
+    f.pendingHazard = null;
+    const outcome = continueTeleportQueue(f);
+    return { snapshot: next, outcome };
+  }
+
+  function selectedPlayer(fields, id, label) {
+    const player = fields.players.find(item => item.id === id);
+    if (!player) fail(`${label} player does not exist`);
+    return player;
+  }
+
+  function requireHazardChoice(fields, effect) {
+    if (fields.phase !== 'HAZARD_CHOICE' || fields.pendingHazard?.effect !== effect) fail(`No ${effect} choice is pending`);
+    return active(fields);
+  }
+
   function relocateBlocker(snapshot, fromId, toId) {
     const next = clone(snapshot), f = next.fields, seq = f.blockerSequence;
     if (f.phase !== 'MOVE_BLOCKER' || !seq || seq.remaining <= 0) fail('No blocker relocation is pending');
@@ -124,21 +215,27 @@
     f.pickedUpBlocker = null; f.reopeningFromSix = false;
     if (source === 'teleport arrival') f.blockerForbiddenStationId = null;
     const arrival = f.pendingArrival || null;
+    let continuation = null;
     if (arrival) {
       const p = f.players.find(x => x.id === arrival.playerId);
       if (!p) fail('Pending arrival player no longer exists');
-      if (arrival.souvenirStationId) {
-        const card = p.souvenirs.find(s => !s.visited && s.stationId === arrival.souvenirStationId);
-        if (card) card.visited = true;
+      if (arrival.teleport) {
+        const result = arrivalResult(f, p, arrival.stationId, true);
+        if (result.type !== 'souvenir-acknowledgement-required' && result.type !== 'victory') continuation = continueTeleportQueue(f);
+      } else {
+        if (arrival.souvenirStationId) {
+          const card = p.souvenirs.find(s => !s.visited && s.stationId === arrival.souvenirStationId);
+          if (card) card.visited = true;
+        }
+        if (p.souvenirs.every(s => s.visited) && arrival.stationId === 'sheldonian') {
+          f.phase = 'GAME_OVER'; f.pendingArrival = null; f.finishOrder ||= [];
+          if (!f.finishOrder.includes(p.id)) f.finishOrder.push(p.id);
+        } else if (arrival.souvenirStationId) f.phase = 'SOUVENIR_ACK';
+        else if (station(arrival.stationId).lines.size > 1) { f.pendingArrival = null; f.phase = 'SELECT_INTERCHANGE'; }
+        else { f.pendingArrival = null; f.phase = 'TURN_COMPLETE'; }
       }
-      if (p.souvenirs.every(s => s.visited) && arrival.stationId === 'sheldonian') {
-        f.phase = 'GAME_OVER'; f.pendingArrival = null; f.finishOrder ||= [];
-        if (!f.finishOrder.includes(p.id)) f.finishOrder.push(p.id);
-      } else if (arrival.souvenirStationId) f.phase = 'SOUVENIR_ACK';
-      else if (station(arrival.stationId).lines.size > 1) { f.pendingArrival = null; f.phase = 'SELECT_INTERCHANGE'; }
-      else { f.pendingArrival = null; f.phase = 'TURN_COMPLETE'; }
     } else f.phase = 'TURN_COMPLETE';
-    return { snapshot: next, outcome: { type: 'blocker-sequence-complete', from: fromId, to: toId, source, nextPhase: f.phase } };
+    return { snapshot: next, outcome: { type: 'blocker-sequence-complete', from: fromId, to: toId, source, nextPhase: f.phase, continuation } };
   }
 
   function skipRemainingBlockers(snapshot) {
@@ -186,6 +283,10 @@
     const next = clone(snapshot), f = next.fields;
     if (f.phase !== 'SOUVENIR_ACK' || !f.pendingArrival) fail('No Souvenir acknowledgement is pending');
     const arrival = f.pendingArrival; f.pendingArrival = null;
+    if (arrival.teleport) {
+      const outcome = continueTeleportQueue(f);
+      return { snapshot: next, outcome: { type: 'souvenir-acknowledged', stationId: arrival.stationId, continuation: outcome } };
+    }
     f.phase = station(arrival.stationId).lines.size > 1 ? 'SELECT_INTERCHANGE' : 'TURN_COMPLETE';
     return { snapshot: next, outcome: { type: 'souvenir-acknowledged', nextPhase: f.phase, stationId: arrival.stationId } };
   }
@@ -212,11 +313,83 @@
         f.blockerMovesLeft = count; f.blockerActorId = p.id; f.pickedUpBlocker = null; f.reopeningFromSix = false; f.phase = 'MOVE_BLOCKER';
         return { snapshot: next, outcome: { type: 'blocker-relocation-required', count, source: card.effect } };
       }
-      default:
-        // Effects requiring a player/destination choice remain explicit; no guessed choice is made.
+      case 'GOTO_JERICHO_SKIP':
+        p.skipNextTurn = true;
+        p.skipNextTurnReason = { cardTitle: card.title, cardDesc: card.desc };
+        return startTeleportQueue(next, [{ playerId: p.id, stationId: 'jericho_health' }], p.id);
+      case 'GOTO_BODLEIAN':
+        return startTeleportQueue(next, [{ playerId: p.id, stationId: 'bodleian' }], p.id);
+      case 'ALL_BOATHOUSE':
+        return startTeleportQueue(next, f.players.map(player => ({ playerId: player.id, stationId: 'boathouse_island' })), p.id);
+      case 'GOTO_FURTHEST_LINE': {
+        const lineId = p.previousLine || p.currentLine || [...station(p.stationId).lines][0];
+        if (!lineId) fail('Cannot determine the line for the furthest-station Hazard');
+        const furthest = BOARD.furthestStationsOnLine(p.stationId, lineId).stations;
+        if (!furthest.length) fail('No furthest station exists on the selected line');
+        if (furthest.length > 1) {
+          f.pendingHazard = card; f.furthestSelection = { playerId: p.id, lineId, stationIds: [...furthest] };
+          f.phase = 'HAZARD_CHOICE';
+          return { snapshot: next, outcome: { type: 'hazard-choice-required', effect: card.effect, stationIds: [...furthest] } };
+        }
+        return startTeleportQueue(next, [{ playerId: p.id, stationId: furthest[0] }], p.id);
+      }
+      case 'GOTO_ANYWHERE':
+      case 'GOTO_GDS_FRIEND':
+      case 'DIRECT_ANYWHERE':
         f.pendingHazard = card; f.phase = 'HAZARD_CHOICE';
         return { snapshot: next, outcome: { type: 'hazard-choice-required', effect: card.effect, card } };
+      default:
+        // Unknown future effects remain explicit rather than being silently approximated.
+        f.pendingHazard = card; f.phase = 'HAZARD_CHOICE';
+        return { snapshot: next, outcome: { type: 'unsupported-hazard-choice', effect: card.effect, card } };
     }
+  }
+
+  function chooseGraduateDestination(snapshot, stationId) {
+    const next = clone(snapshot), f = next.fields, p = requireHazardChoice(f, 'GOTO_ANYWHERE');
+    station(stationId);
+    return startTeleportQueue(next, [{ playerId: p.id, stationId }], p.id);
+  }
+
+  function chooseGdsBranch(snapshot, branchId) {
+    const next = clone(snapshot), f = next.fields, p = requireHazardChoice(f, 'GOTO_GDS_FRIEND');
+    if (!GDS_BRANCHES.has(branchId)) fail('Choose one of the three G&D branches');
+    f.gdsSelection = { playerId: p.id, branchId };
+    return { snapshot: next, outcome: { type: 'gds-friend-choice-required', playerId: p.id, branchId } };
+  }
+
+  function chooseGdsFriend(snapshot, friendId) {
+    const next = clone(snapshot), f = next.fields, p = requireHazardChoice(f, 'GOTO_GDS_FRIEND');
+    const selection = f.gdsSelection;
+    if (!selection || selection.playerId !== p.id || !GDS_BRANCHES.has(selection.branchId)) fail('Choose a G&D branch before choosing a friend');
+    const friend = selectedPlayer(f, friendId, 'Friend');
+    if (friend.id === p.id) fail('The active player cannot choose themselves as their friend');
+    f.gdsSelection = null;
+    return startTeleportQueue(next, [{ playerId: p.id, stationId: selection.branchId }, { playerId: friend.id, stationId: selection.branchId }], p.id);
+  }
+
+  function chooseDirectFriend(snapshot, friendId) {
+    const next = clone(snapshot), f = next.fields, p = requireHazardChoice(f, 'DIRECT_ANYWHERE');
+    const friend = selectedPlayer(f, friendId, 'Friend');
+    if (friend.id === p.id) fail('The active player cannot direct themselves');
+    f.directSelection = { chooserId: friend.id, targetId: p.id, askedByHuman: p.type === 'human' };
+    return { snapshot: next, outcome: { type: 'direct-destination-choice-required', chooserId: friend.id, targetId: p.id } };
+  }
+
+  function chooseDirectDestination(snapshot, stationId) {
+    const next = clone(snapshot), f = next.fields, p = requireHazardChoice(f, 'DIRECT_ANYWHERE');
+    if (!f.directSelection || f.directSelection.targetId !== p.id) fail('Choose a directing player first');
+    station(stationId);
+    f.directSelection = null;
+    return startTeleportQueue(next, [{ playerId: p.id, stationId }], p.id);
+  }
+
+  function chooseFurthestDestination(snapshot, stationId) {
+    const next = clone(snapshot), f = next.fields, p = requireHazardChoice(f, 'GOTO_FURTHEST_LINE');
+    const selection = f.furthestSelection;
+    if (!selection || selection.playerId !== p.id || !selection.stationIds.includes(stationId)) fail('Destination is not one of the tied furthest stations');
+    f.furthestSelection = null;
+    return startTeleportQueue(next, [{ playerId: p.id, stationId }], p.id);
   }
 
   function completeTurn(snapshot) {
@@ -227,6 +400,8 @@
 
   root.OxfordTurnSimulation = Object.freeze({
     relocateBlocker, skipRemainingBlockers, chooseInterchangeLine,
-    acknowledgeSouvenir, resolveHazard, advanceTurn, completeTurn, acknowledgeSkippedTurn
+    acknowledgeSouvenir, resolveHazard, chooseGraduateDestination,
+    chooseGdsBranch, chooseGdsFriend, chooseDirectFriend, chooseDirectDestination,
+    chooseFurthestDestination, startTeleportQueue, advanceTurn, completeTurn, acknowledgeSkippedTurn
   });
 })(typeof window !== 'undefined' ? window : globalThis);

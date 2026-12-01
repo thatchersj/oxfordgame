@@ -38,7 +38,7 @@
    const report=[
      'THE OXFORD GAME — TEST REPORT',
      `Game build: ${api?.version||'unknown'}`,
-     'Test suite: Engine, random-source and pure move-simulation regression tests (AI diagnostics are separate)',
+     'Test suite: Engine, movement, turn-continuation, Hazard-choice and teleport regression tests (AI diagnostics are separate)',
      `Timestamp: ${new Date().toISOString()}`,
      `Browser: ${navigator.userAgent}`,
      `Results: ${lastResults.length} tests; ${pass} passed; ${fail} failed`,
@@ -786,8 +786,84 @@
    assert(r.outcome.type==='hazard-choice-required'&&r.outcome.effect==='GOTO_ANYWHERE','Choice-based Hazard should be surfaced, not guessed.');
    assert(r.snapshot.fields.pendingHazard.effect==='GOTO_ANYWHERE'&&r.snapshot.fields.phase==='HAZARD_CHOICE','Pending choice must remain serializable.');
   });
+  test('Oxford Graduate choice teleports to any valid station and leaves interchange uncommitted',()=>{
+   configure({seed:610,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}],pendingHazard:{id:'g',title:'Oxford Graduate',effect:'GOTO_ANYWHERE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture()),chosen=api.turnSimulation.chooseGraduateDestination(r.snapshot,'green_templeton');
+   assert(chosen.snapshot.fields.players[0].stationId==='green_templeton'&&chosen.snapshot.fields.players[0].currentLine===null,'Teleport to interchange should leave its line uncommitted.');
+   assert(chosen.snapshot.fields.phase==='TURN_COMPLETE','A completed teleport should complete the turn.');
+  });
+  test('G&D choice requires a different player and resolves both arrivals in order',()=>{
+   configure({seed:611,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[]}],pendingHazard:{id:'g',title:'I Scream For',effect:'GOTO_GDS_FRIEND'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture()),b=api.turnSimulation.chooseGdsBranch(r.snapshot,'gds_jericho');
+   let rejected=false;try{api.turnSimulation.chooseGdsFriend(b.snapshot,'p1');}catch(_){rejected=true;}
+   assert(rejected,'The active player cannot choose themselves as their friend.');
+   const done=api.turnSimulation.chooseGdsFriend(b.snapshot,'p2');
+   assert(done.snapshot.fields.players.every(p=>p.stationId==='gds_jericho'),'Both players should arrive at the chosen branch.');
+   assert(done.snapshot.fields.phase==='TURN_COMPLETE'&&!done.snapshot.fields.pendingTeleportQueue,'The two-player queue should complete cleanly.');
+  });
+  test('G&D teleport waits for blocker relocation and Souvenir acknowledgement before moving the friend',()=>{
+   configure({seed:612,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'gds_jericho',name:'G&D',visited:false}]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[]}],blockers:['gds_jericho'],pendingHazard:{id:'g',title:'I Scream For',effect:'GOTO_GDS_FRIEND'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture()),b=api.turnSimulation.chooseGdsBranch(r.snapshot,'gds_jericho'),q=api.turnSimulation.chooseGdsFriend(b.snapshot,'p2');
+   assert(q.snapshot.fields.phase==='MOVE_BLOCKER'&&q.snapshot.fields.players[0].stationId==='gds_jericho'&&q.snapshot.fields.players[1].stationId==='blackwells','First arrival and blocker relocation must precede the second arrival.');
+   const moved=api.turnSimulation.relocateBlocker(q.snapshot,'gds_jericho','rad_cam');
+   assert(moved.snapshot.fields.players[1].stationId==='blackwells'&&moved.snapshot.fields.phase==='SOUVENIR_ACK','Souvenir acknowledgement should pause before the friend moves.');
+   const resumed=api.turnSimulation.acknowledgeSouvenir(moved.snapshot);
+   assert(resumed.snapshot.fields.players[1].stationId==='gds_jericho'&&resumed.snapshot.fields.phase==='TURN_COMPLETE','Friend should move after blocker and Souvenir resolution.');
+  });
+  test('Problem Sheet requires a friend and then a destination',()=>{
+   configure({seed:613,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[]}],pendingHazard:{id:'p',title:'Problem Sheet',effect:'DIRECT_ANYWHERE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture()),f=api.turnSimulation.chooseDirectFriend(r.snapshot,'p2');
+   const d=api.turnSimulation.chooseDirectDestination(f.snapshot,'rad_cam');
+   assert(d.snapshot.fields.players[0].stationId==='rad_cam'&&d.snapshot.fields.phase==='TURN_COMPLETE','Directed player should be teleported to the selected station.');
+  });
+  test('Problem Sheet rejects the active player as their own director',()=>{
+   configure({seed:614,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[]}],pendingHazard:{id:'p',title:'Problem Sheet',effect:'DIRECT_ANYWHERE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());let rejected=false;
+   try{api.turnSimulation.chooseDirectFriend(r.snapshot,'p1');}catch(_){rejected=true;}
+   assert(rejected,'The active player cannot direct themselves.');
+  });
+  test('Freshers Flu teleports to Jericho and schedules a missed next turn',()=>{
+   configure({seed:615,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]}],pendingHazard:{id:'f',title:"Freshers' Flu",desc:'Flu',effect:'GOTO_JERICHO_SKIP'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());
+   assert(r.snapshot.fields.players[0].stationId==='jericho_health'&&r.snapshot.fields.players[0].skipNextTurn,'Freshers Flu should teleport and schedule the skip.');
+   assert(r.snapshot.fields.phase==='TURN_COMPLETE','The current turn should finish normally.');
+  });
+  test('Summer Eights queues every player at Boathouse Island',()=>{
+   configure({seed:616,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Two',type:'easy',stationId:'blackwells',souvenirs:[]},{id:'p3',name:'Three',type:'human',stationId:'carfax',souvenirs:[]}],pendingHazard:{id:'s',title:'Summer Eights',effect:'ALL_BOATHOUSE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());
+   assert(r.snapshot.fields.players.every(p=>p.stationId==='boathouse_island'),'Every player should be teleported.');
+   assert(r.snapshot.fields.phase==='TURN_COMPLETE'&&!r.snapshot.fields.pendingTeleportQueue,'All arrivals should be resolved in order.');
+  });
+  test('Bodleian Hazard teleports directly without an interchange prompt',()=>{
+   configure({seed:617,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]}],pendingHazard:{id:'b',title:'Essay Crisis',effect:'GOTO_BODLEIAN'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());
+   assert(r.snapshot.fields.players[0].stationId==='bodleian'&&r.snapshot.fields.phase==='TURN_COMPLETE','Bodleian teleport should complete.');
+  });
+  test('Forgotten Something resolves a unique furthest station automatically',()=>{
+   const unique=board.stations.flatMap(st=>st.lines.map(line=>({station:st.id,line,stations:api.boardEngine.furthestStationsOnLine(st.id,line).stations}))).find(x=>x.stations.length===1);
+   assert(!!unique,'Board should contain a unique furthest-station case.');
+   configure({seed:618,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:unique.station,currentLine:unique.line,previousLine:unique.line,souvenirs:[]}],pendingHazard:{id:'x',title:'Forgotten Something',effect:'GOTO_FURTHEST_LINE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());
+   assert(r.snapshot.fields.players[0].stationId===unique.stations[0]&&r.snapshot.fields.phase==='TURN_COMPLETE','Unique furthest station should be automatic.');
+  });
+  test('Tied furthest-station choice rejects destinations outside the tie',()=>{
+   const tied=board.stations.flatMap(st=>st.lines.map(line=>({station:st.id,line,stations:api.boardEngine.furthestStationsOnLine(st.id,line).stations}))).find(x=>x.stations.length>1);
+   assert(!!tied,'Board should contain a tied furthest-station case.');
+   configure({seed:619,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:tied.station,currentLine:tied.line,previousLine:tied.line,souvenirs:[]}],pendingHazard:{id:'x',title:'Forgotten Something',effect:'GOTO_FURTHEST_LINE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture()),outside=board.stations.find(st=>!tied.stations.includes(st.id)).id;
+   let rejected=false;try{api.turnSimulation.chooseFurthestDestination(r.snapshot,outside);}catch(_){rejected=true;}
+   assert(rejected,'A station outside the furthest tie must be rejected.');
+  });
+  test('Teleport queue pauses when a later player needs a Souvenir acknowledgement',()=>{
+   configure({seed:620,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[{stationId:'gds_jericho',name:'G&D',visited:false}]}],pendingHazard:{id:'g',title:'I Scream For',effect:'GOTO_GDS_FRIEND'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture()),b=api.turnSimulation.chooseGdsBranch(r.snapshot,'gds_jericho'),q=api.turnSimulation.chooseGdsFriend(b.snapshot,'p2');
+   assert(q.snapshot.fields.phase==='SOUVENIR_ACK'&&q.snapshot.fields.players[1].stationId==='gds_jericho'&&q.snapshot.fields.players[1].souvenirs[0].visited,'Later player arrival should pause on its own Souvenir acknowledgement.');
+   const restored=api.engineState.deserialize(api.engineState.serialize(q.snapshot));
+   const ack=api.turnSimulation.acknowledgeSouvenir(restored);
+   assert(ack.snapshot.fields.players[1].stationId==='gds_jericho'&&ack.snapshot.fields.phase==='TURN_COMPLETE'&&!ack.snapshot.fields.pendingTeleportQueue,'Acknowledgement should finish the teleport queue without overwriting its phase.');
+  });
   test('Engine-state capture includes simulation fields and excludes runtime callbacks',()=>{
-   configure({seed:441,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'radcliffe_camera',visited:false}]}],blockers:['carfax']});
+   configure({seed:441,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'rad_cam',visited:false}]}],blockers:['carfax']});
    const snap=api.engineState.capture();
    assert(snap.schema==='oxford-game-engine-state'&&snap.version===1,'Snapshot schema/version should be explicit.');
    assert(api.engineState.fields.every(k=>Object.prototype.hasOwnProperty.call(snap.fields,k)),'Every declared simulation field should be captured.');
@@ -795,7 +871,7 @@
    assert(isSet(snap.fields.blockers)&&snap.fields.blockers.has('carfax'),'Blockers should remain a Set in memory.');
   });
   test('Cloned engine states are deeply independent from the live state',()=>{
-   configure({seed:442,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'radcliffe_camera',visited:false}]}],blockers:['carfax']});
+   configure({seed:442,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'rad_cam',visited:false}]}],blockers:['carfax']});
    const original=api.engineState.capture(),copy=api.engineState.clone(original);
    copy.fields.players[0].souvenirs[0].visited=true;copy.fields.blockers.add('high_street');
    assert(!original.fields.players[0].souvenirs[0].visited,'Nested player/souvenir data must not be shared.');
@@ -803,10 +879,10 @@
    assert(!api.snapshot().players[0].souvenirs[0].visited,'Editing a clone must not alter the live game.');
   });
   test('Engine-state JSON round-trip preserves Sets, nested data and random continuation',()=>{
-   configure({seed:443,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'radcliffe_camera',visited:false}]}],blockers:['carfax']});
+   configure({seed:443,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'rad_cam',visited:false}]}],blockers:['carfax']});
    const snap=api.engineState.capture(),restored=api.engineState.deserialize(api.engineState.serialize(snap));
    assert(isSet(restored.fields.blockers)&&restored.fields.blockers.has('carfax'),'Set should be revived.');
-   assert(restored.fields.players[0].souvenirs[0].stationId==='radcliffe_camera','Nested player data should survive.');
+   assert(restored.fields.players[0].souvenirs[0].stationId==='rad_cam','Nested player data should survive.');
    const r1=api.random.createStreams(snap.random),r2=api.random.createStreams(restored.random);
    assert(r1.get('dice').nextFloat()===r2.get('dice').nextFloat(),'Random stream continuation should survive serialization.');
   });
@@ -816,7 +892,7 @@
    assert(snap.fields.phase==='MOVE'&&snap.fields.dieRoll===6,'Phase and die roll should be captured.');
    assert(snap.fields.reachableMoves[0].path.join(',')==='sheldonian,high_street','Movement paths should be deeply copied.');
    assert(snap.fields.blockerSequence.movedPairs[0].to==='high_street','Pending blocker sequence should be captured.');
-   const copy=api.engineState.clone(snap);copy.fields.blockerSequence.movedPairs[0].to='radcliffe_camera';
+   const copy=api.engineState.clone(snap);copy.fields.blockerSequence.movedPairs[0].to='rad_cam';
    assert(snap.fields.blockerSequence.movedPairs[0].to==='high_street','Nested blocker sequence data must be independent.');
   });
   test('Engine-state clone rejects unsupported schema versions',()=>{

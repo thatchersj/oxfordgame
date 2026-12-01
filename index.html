@@ -767,7 +767,7 @@
   <script src="move-simulation.js"></script>
   <script src="turn-simulation.js"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 18 — Milestone 2.5 Pure Turn Continuations";
+    const GAME_BUILD_VERSION = "Engine Audit 19 — Milestone 2.6 Choice Hazards and Teleport Queues";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -793,7 +793,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m2-5';
+            const CACHE = 'oxford-game-m2-6';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -3381,6 +3381,12 @@
           chooseInterchangeLine: (snapshot, lineId) => window.OxfordTurnSimulation.chooseInterchangeLine(snapshot, lineId),
           acknowledgeSouvenir: snapshot => window.OxfordTurnSimulation.acknowledgeSouvenir(snapshot),
           resolveHazard: snapshot => window.OxfordTurnSimulation.resolveHazard(snapshot),
+          chooseGraduateDestination: (snapshot, stationId) => window.OxfordTurnSimulation.chooseGraduateDestination(snapshot, stationId),
+          chooseGdsBranch: (snapshot, branchId) => window.OxfordTurnSimulation.chooseGdsBranch(snapshot, branchId),
+          chooseGdsFriend: (snapshot, friendId) => window.OxfordTurnSimulation.chooseGdsFriend(snapshot, friendId),
+          chooseDirectFriend: (snapshot, friendId) => window.OxfordTurnSimulation.chooseDirectFriend(snapshot, friendId),
+          chooseDirectDestination: (snapshot, stationId) => window.OxfordTurnSimulation.chooseDirectDestination(snapshot, stationId),
+          chooseFurthestDestination: (snapshot, stationId) => window.OxfordTurnSimulation.chooseFurthestDestination(snapshot, stationId),
           advanceTurn: snapshot => window.OxfordTurnSimulation.advanceTurn(snapshot),
           completeTurn: snapshot => window.OxfordTurnSimulation.completeTurn(snapshot),
           acknowledgeSkippedTurn: snapshot => window.OxfordTurnSimulation.acknowledgeSkippedTurn(snapshot)
@@ -3436,6 +3442,8 @@
           state.blockerActorId = config.blockerActorId ?? null;
           state.blockerSequence = config.blockerSequence ? window.OxfordEngineState.cloneValue(config.blockerSequence) : null;
           state.pendingArrival = config.pendingArrival ? window.OxfordEngineState.cloneValue(config.pendingArrival) : null;
+          state.pendingTeleportQueue = config.pendingTeleportQueue ? window.OxfordEngineState.cloneValue(config.pendingTeleportQueue) : null;
+          state.pendingTeleportMoverId = config.pendingTeleportMoverId ?? null;
           state.pendingTurnSkipAcknowledgement = null;
           state.blockerMovesLeft = config.blockerMovesLeft || 0;
           state.pickedUpBlocker = null;
