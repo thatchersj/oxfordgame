@@ -763,7 +763,7 @@
   <!-- ===================================================================== -->
   <script src="board-data.js"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 14 — Milestone 2.1 Board & Movement Extraction";
+    const GAME_BUILD_VERSION = "Engine Audit 14.1 — Milestone 2.1 Regression Fix";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -789,7 +789,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m2-1';
+            const CACHE = 'oxford-game-m2-1-1';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -1034,6 +1034,22 @@
     function activePlayer() { return state.players[state.currentIdx]; }
     function playerObjectives(p) { const rem = p.souvenirs.filter(s => !s.visited).map(s => s.stationId); return rem.length > 0 ? rem : ['sheldonian']; }
 
+    // Preserve the legacy AI's obstruction assessment. This is deliberately an
+    // application adapter: the extracted board functions remain pure and receive
+    // their blocker set explicitly.
+    function analyzeBlockerObstruction(player) {
+      const blockers = state.blockers;
+      if (blockers.size === 0) return { pathObstructed: false, hazardUtility: 0 };
+      const targets = playerObjectives(player);
+      const bestClean = Math.min(...targets.map(t => graphDist(player.stationId, t, player.currentLine)));
+      const bestBlocked = Math.min(...targets.map(t => blockerAwareDist(player.stationId, t, player.currentLine, blockers)));
+      const targetDirectlyBlocked = targets.some(t => blockers.has(t));
+      const pathObstructed = targetDirectlyBlocked || (bestBlocked - bestClean >= 4.0);
+      const remainingRatio = state.hazardDeck.length / 70;
+      const hazardUtility = pathObstructed ? (0.45 + 0.55 * remainingRatio) : 0.12;
+      return { pathObstructed, hazardUtility };
+    }
+
     function recordRecentStation(player, stationId) {
       if (!player.recentStations) player.recentStations = [];
       player.recentStations.push(stationId);
@@ -1139,9 +1155,13 @@
       return stationId === state.blockerForbiddenStationId || state.players.some(pl => pl.stationId === stationId);
     }
 
-    function isLegalBlockerDestination(stationId, blockerSet, occupiedSet, reservedStationId = null) {
-      if (blockerSet == null || occupiedSet == null) throw new TypeError('Blocker and occupied sets must be supplied explicitly');
-      return window.OxfordBoardData.isLegalBlockerDestination(stationId, blockerSet, occupiedSet, reservedStationId);
+    function isLegalBlockerDestination(stationId, blockerSet = state.blockers, occupiedSet = null, reservedStationId = state.blockerForbiddenStationId) {
+      // The pure board module requires explicit sets. This legacy application
+      // adapter supplies live-game context for existing rule/UI callers.
+      const occupied = occupiedSet == null
+        ? new Set(state.players.map(pl => pl.stationId))
+        : occupiedSet;
+      return window.OxfordBoardData.isLegalBlockerDestination(stationId, blockerSet, occupied, reservedStationId);
     }
 
     function placeInitialBlocker(stationId) {
