@@ -57,8 +57,14 @@
   function decide(provider, type, snapshot, options, requireDecision = false, observerId = null) {
     const view = observation(snapshot, observerId), safeOptions = copy(options);
     let result;
-    if (typeof provider === 'function') result = provider(type, view, safeOptions);
+    if (typeof provider === 'function') result = provider(type, view, safeOptions, snapshot);
     else if (provider && Array.isArray(provider[type]) && provider[type].length) result = provider[type].shift();
+    // Trusted adapters may return a decision plus an updated deterministic RNG
+    // snapshot. Apply it only to this private simulation copy.
+    if (result && result.__oxfordDecision === true) {
+      if (result.random) snapshot.random = copy(result.random);
+      result = result.value;
+    }
     if (result === undefined && !requireDecision) result = defaultPolicy(type, view, safeOptions);
     return result;
   }
@@ -69,18 +75,24 @@
   function runTurn(snapshot, config = {}) {
     if (!E || !B || !M || !T) fail('Load all Oxford simulation modules before game-simulation.js');
     let current=E.clone(snapshot), transitions=0;
-    const provider=(type,view,opts)=>{
+    const provider=(type,view,opts,snapshot)=>{
       const queue=config.decisions?.[type];
       if(Array.isArray(queue)&&queue.length) return queue.shift();
       const acting=view.fields.players[view.fields.currentIdx];
       const selected=config.policies?.[acting.id] || config.policies?.[acting.type] || config.policy;
       let policy=selected;
       if(typeof selected==='string') {
-        const library=getPolicies();
-        if(!library || typeof library.createPolicy!=='function') fail('Oxford AI policy library is not loaded. Deploy ai-policies.js alongside index.html.');
-        policy=library.createPolicy(selected);
+        if (selected.startsWith('legacy-')) {
+          const legacy = root.OxfordLegacyAIAdapters;
+          if (!legacy || typeof legacy.createPolicy !== 'function') fail('Oxford legacy AI adapter library is not loaded. Deploy legacy-ai-adapters.js alongside index.html.');
+          policy = legacy.createPolicy(selected.slice(7));
+        } else {
+          const library=getPolicies();
+          if(!library || typeof library.createPolicy!=='function') fail('Oxford AI policy library is not loaded. Deploy ai-policies.js alongside index.html.');
+          policy=library.createPolicy(selected);
+        }
       }
-      if(typeof policy==='function') return policy(type,view,opts);
+      if(typeof policy==='function') return policy(type,view,opts,snapshot);
       return undefined;
     }, max=config.maxTransitions || 250;
     const trace=[];

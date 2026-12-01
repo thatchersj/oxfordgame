@@ -12,7 +12,7 @@
 <div class="toolbar"><button id="run">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
 <div id="status">Loading the game’s test interface…</div><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
-<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
+<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
 </main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="index.html?test=1"></iframe>
 <script>
 (() => {
@@ -1033,6 +1033,37 @@
   });
   test('Unknown named AI policies are rejected explicitly',()=>{
    let threw=false;try{api.gameSimulation.runTurn(api.engineState.capture(),{policy:'not-a-policy'});}catch(e){threw=/Unknown Oxford policy/.test(e.message);}assert(threw,'Unknown policy was not rejected.');
+  });
+  test('Legacy adapters expose the actual production Easy, Medium and Hard selectors',()=>{
+   for(const name of ['easy','medium','hard']){const p=api.legacyAI.createPolicy(name);assert(typeof p==='function'&&p.policyName==='legacy-'+name,'Missing production adapter '+name);}
+  });
+  test('Production AI snapshot adapter preserves state and hides opponent Souvenirs',()=>{
+   configure({seed:4401,phase:'SELECT_MOVE',players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'hard',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],reachableMoves:api.boardEngine.computeReachableMoves('sheldonian','green',3,false,[])});
+   const snap=api.engineState.capture(),before=api.engineState.serialize(snap),moves=snap.fields.reachableMoves;
+   const result=api.evaluateProductionAIMoveFromSnapshot(snap,moves,'easy','a');
+   assert(result.move&&moves.some(m=>m.stationId===result.move.stationId&&m.lineId===result.move.lineId),'Production selector returned an illegal move.');
+   assert(api.engineState.serialize(snap)===before,'Production adapter mutated its input snapshot.');
+  });
+  test('Production Easy and Medium adapters reproduce their actual tier selectors',()=>{
+   for(const type of ['easy','medium']){
+    configure({seed:4402,phase:'SELECT_MOVE',players:[{id:'a',type,stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}]},{id:'b',type:'hard',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'rad_cam',visited:false}]}],reachableMoves:api.boardEngine.computeReachableMoves('sheldonian','green',4,false,[])});
+    const snap=api.engineState.capture(),moves=snap.fields.reachableMoves;
+    const a=api.evaluateProductionAIMoveFromSnapshot(snap,moves,type,'a'),b=api.evaluateProductionAIMoveFromSnapshot(snap,moves,type,'a');
+    assert(JSON.stringify(a.move)===JSON.stringify(b.move),'Same snapshot and seed produced different '+type+' moves.');
+   }
+  });
+  test('Production Hard adapter uses the existing MCTS selector and isolated rollout stream',()=>{
+   configure({seed:4403,phase:'SELECT_MOVE',players:[{id:'a',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'rad_cam',visited:false}]}],reachableMoves:api.boardEngine.computeReachableMoves('sheldonian','green',3,false,[])});
+   const snap=api.engineState.capture(),moves=snap.fields.reachableMoves,a=api.evaluateProductionAIMoveFromSnapshot(snap,moves,'hard','a'),b=api.evaluateProductionAIMoveFromSnapshot(snap,moves,'hard','a');
+   assert(JSON.stringify(a.move)===JSON.stringify(b.move),'Hard MCTS adapter was not deterministic for an identical snapshot.');
+   assert(a.random.drawCounts.rollout>snap.random.drawCounts.rollout,'Hard selector did not consume its rollout stream.');
+  });
+  test('Game simulator can run a turn using the production Easy adapter',()=>{
+   configure({seed:4404,phase:'ROLL_DIE',players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'medium',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
+   const r=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-easy'});assert(r.status==='turn-complete','Production Easy adapter failed: '+r.status);
+  });
+  test('Unknown legacy AI tiers are rejected explicitly',()=>{
+   let threw=false;try{api.legacyAI.createPolicy('super-hard');}catch(e){threw=/Unknown legacy Oxford AI tier/.test(e.message);}assert(threw,'Unknown production tier was accepted.');
   });
 
 

@@ -769,7 +769,7 @@
   <script src="ai-policies.js?v=2.9.1"></script>
   <script src="game-simulation.js"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 22.1 — Milestone 2.9.1 Policy Library Loading Fix";
+    const GAME_BUILD_VERSION = "Engine Audit 23 — Milestone 3.0 Legacy AI Integration";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -795,7 +795,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m2-9-1';
+            const CACHE = 'oxford-game-m3-0';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -3378,6 +3378,7 @@
           simulateMove: (snapshot, move) => window.OxfordMoveSimulation.simulateMove(snapshot, move)
         }),
         aiPolicies: Object.freeze({ createPolicy: name => window.OxfordAIPolicies.createPolicy(name), createPolicies: () => window.OxfordAIPolicies.createPolicies() }),
+        legacyAI: Object.freeze({ createPolicy: name => window.OxfordLegacyAIAdapters.createPolicy(name), createPolicies: () => window.OxfordLegacyAIAdapters.createPolicies() }),
         gameSimulation: Object.freeze({
           observation: snapshot => window.OxfordGameSimulation.observation(snapshot),
           runTurn: (snapshot, config) => window.OxfordGameSimulation.runTurn(snapshot, config),
@@ -3493,6 +3494,32 @@
               blockers: [...state.blockers],
               hasFinishedSouvenirs: p.souvenirs.every(x=>x.visited) };
           } finally { state.randomSources = originalRandomSources; }
+        },
+        evaluateProductionAIMoveFromSnapshot: (snapshot, moves, type, playerId) => {
+          window.OxfordEngineState.validate(snapshot);
+          if (!['easy','medium','hard'].includes(type)) throw new Error('Unknown production AI tier.');
+          if (!Array.isArray(moves) || !moves.length) throw new Error('Production AI adapter requires legal moves.');
+          const f = snapshot.fields;
+          const activeIndex = f.players.findIndex(pl => pl.id === playerId);
+          if (activeIndex < 0) throw new Error('Production AI player is absent from the snapshot.');
+          const keys = ['players','currentIdx','blockers','hazardDeck','hazardDiscard','randomSources','telemetryHistory'];
+          const saved = Object.fromEntries(keys.map(key => [key, state[key]]));
+          try {
+            state.players = window.OxfordEngineState.cloneValue(f.players);
+            state.players.forEach((pl, i) => {
+              if (i !== activeIndex) pl.souvenirs = (pl.souvenirs || []).map(s => ({ visited: !!s.visited }));
+            });
+            state.players[activeIndex].type = type;
+            state.currentIdx = activeIndex;
+            state.blockers = new Set(f.blockers || []);
+            state.hazardDeck = window.OxfordEngineState.cloneValue(f.hazardDeck || []);
+            state.hazardDiscard = window.OxfordEngineState.cloneValue(f.hazardDiscard || []);
+            state.randomSources = window.OxfordRandom.createStreams(snapshot.random);
+            state.telemetryHistory = [];
+            const result = selectAIMove(state.players[activeIndex], window.OxfordEngineState.cloneValue(moves), BOT_PROFILES[type], false);
+            return { move: { ...result.bestOpt, path: [...(result.bestOpt.path || [])] }, score: result.bestScore,
+              random: state.randomSources.snapshot(), policyName: `legacy-${type}` };
+          } finally { keys.forEach(key => { state[key] = saved[key]; }); }
         },
         chooseAIBlockerStationForTest: (playerIndex, seed = 12345) => {
           const p=state.players[playerIndex]; if(!p) throw new Error('AI player not found.');
