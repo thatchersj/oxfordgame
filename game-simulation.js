@@ -4,7 +4,11 @@
  */
 (function (root) {
   'use strict';
-  const E = root.OxfordEngineState, B = root.OxfordBoardData, M = root.OxfordMoveSimulation, T = root.OxfordTurnSimulation, P = root.OxfordAIPolicies;
+  const E = root.OxfordEngineState, B = root.OxfordBoardData, M = root.OxfordMoveSimulation, T = root.OxfordTurnSimulation;
+  // Resolve the policy library at decision time, not module-load time. This makes
+  // script ordering/cache recovery robust and prevents a missing library from
+  // silently degrading named strategies to the generic fallback policy.
+  const getPolicies = () => root.OxfordAIPolicies || null;
   const fail = message => { throw new Error(message); };
   const copy = value => E.cloneValue(value);
   function observation(snapshot, observerId = null) {
@@ -70,7 +74,12 @@
       if(Array.isArray(queue)&&queue.length) return queue.shift();
       const acting=view.fields.players[view.fields.currentIdx];
       const selected=config.policies?.[acting.id] || config.policies?.[acting.type] || config.policy;
-      const policy=typeof selected==='string'&&P?P.createPolicy(selected):selected;
+      let policy=selected;
+      if(typeof selected==='string') {
+        const library=getPolicies();
+        if(!library || typeof library.createPolicy!=='function') fail('Oxford AI policy library is not loaded. Deploy ai-policies.js alongside index.html.');
+        policy=library.createPolicy(selected);
+      }
       if(typeof policy==='function') return policy(type,view,opts);
       return undefined;
     }, max=config.maxTransitions || 250;
