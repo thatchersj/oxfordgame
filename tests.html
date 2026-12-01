@@ -12,7 +12,7 @@
 <div class="toolbar"><button id="run">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
 <div id="status">Loading the game’s test interface…</div><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
-<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
+<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
 </main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="index.html?test=1"></iframe>
 <script>
 (() => {
@@ -38,7 +38,7 @@
    const report=[
      'THE OXFORD GAME — TEST REPORT',
      `Game build: ${api?.version||'unknown'}`,
-     'Test suite: Milestone 2.1 regression/differential + Milestone 2.2 random-source tests (AI diagnostics are separate)',
+     'Test suite: Engine, random-source and pure move-simulation regression tests (AI diagnostics are separate)',
      `Timestamp: ${new Date().toISOString()}`,
      `Browser: ${navigator.userAgent}`,
      `Results: ${lastResults.length} tests; ${pass} passed; ${fail} failed`,
@@ -658,6 +658,72 @@
    const a=Array.from({length:8},()=>childA.nextFloat()),b=Array.from({length:8},()=>childB.nextFloat());
    assert(JSON.stringify(a)===JSON.stringify(b),'Same parent seed and fork label did not reproduce child stream.');
    return `Fork label candidate-1 produced a repeatable independent stream`;
+  });
+  test('Move simulation applies a legal move to an independent snapshot',()=>{
+   const legalMove=api.boardEngine.computeReachableMoves('sheldonian','green',1,false,[]).find(m=>m.stationId==='blackwells');
+   configure({seed:501,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}],reachableMoves:[legalMove]});
+   const before=api.engineState.capture(),move=before.fields.reachableMoves[0];
+   const result=api.moveSimulation.simulateMove(before,move);
+   assert(result.snapshot.fields.players[0].stationId==='blackwells','Simulated player should arrive at the selected station.');
+   assert(result.snapshot.fields.players[0].currentLine==='green'&&result.snapshot.fields.players[0].previousLine==='green','Selected line should become current and previous line.');
+   assert(before.fields.players[0].stationId==='sheldonian','Source snapshot must remain unchanged.');
+   assert(result.outcome.fromStationId==='sheldonian'&&result.outcome.steps===1,'Outcome should describe the move.');
+  });
+  test('Move simulation collects a Souvenir and reports the next decision',()=>{
+   const move=api.boardEngine.computeReachableMoves('sheldonian','green',1,false,[]).find(m=>m.stationId==='blackwells');
+   configure({seed:502,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',name:'Blackwell’s',visited:false}]}],reachableMoves:[move]});
+   const snap=api.engineState.capture(),result=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
+   assert(result.snapshot.fields.players[0].souvenirs[0].visited,'Souvenir should be stamped in the simulated state.');
+   assert(result.outcome.souvenirCollected?.stationId==='blackwells','Outcome should identify the collected Souvenir.');
+   assert(result.outcome.continuation.includes('souvenir-acknowledgement'),'Human Souvenir acknowledgement should be represented explicitly.');
+  });
+  test('Move simulation models six-based blocker relocation before arrival resolution',()=>{
+   const move=api.boardEngine.computeReachableMoves('sheldonian','green',6,true,['blackwells']).find(m=>m.stationId==='blackwells'&&m.reopenedBlockers.includes('blackwells'));
+   configure({seed:503,phase:'SELECT_MOVE',dieRoll:6,blockers:['blackwells'],players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',name:'Blackwell’s',visited:false}]}],reachableMoves:[move]});
+   const snap=api.engineState.capture(),result=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]),f=result.snapshot.fields;
+   assert(!f.blockers.has('blackwells'),'Reopened blocker should be removed from the board.');
+   assert(f.phase==='MOVE_BLOCKER'&&f.blockerSequence?.source==='rolled six','Simulation should enter the blocker-relocation phase.');
+   assert(f.blockerSequence.pendingBlockers[0]==='blackwells'&&f.blockerMovesLeft===1,'Pending blocker relocation should be preserved.');
+   assert(!f.players[0].souvenirs[0].visited,'Souvenir arrival resolution must wait until blocker relocation finishes.');
+   assert(result.outcome.continuation[0]==='blocker-relocation'&&result.outcome.continuation.includes('souvenir-acknowledgement'),'Continuation should preserve the actual resolution order.');
+  });
+  test('Move simulation detects a winning return to the Sheldonian',()=>{
+   const move=api.boardEngine.computeReachableMoves('blackwells','green',1,false,[]).find(m=>m.stationId==='sheldonian');
+   configure({seed:504,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'blackwells',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:true}]}],reachableMoves:[move]});
+   const snap=api.engineState.capture(),result=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
+   assert(result.outcome.wins&&result.snapshot.fields.phase==='GAME_OVER','Completing all Souvenirs and returning should win.');
+   assert(result.snapshot.fields.finishOrder[0]==='p1','Winner should be added to finish order.');
+  });
+  test('Move simulation exposes interchange choices without drawing a Hazard',()=>{
+   const move=api.boardEngine.computeReachableMoves('radcliffe_obs','brown',1,false,[]).find(m=>m.stationId==='green_templeton');
+   configure({seed:505,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'radcliffe_obs',currentLine:'brown',souvenirs:[]}],reachableMoves:[move]});
+   const snap=api.engineState.capture(),result=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
+   assert(result.outcome.continuation.includes('interchange-choice'),'Interchange should require an explicit line decision.');
+   assert(result.outcome.availableInterchangeLines.length>1,'Available interchange lines should be reported.');
+   assert(result.outcome.hazardDrawRequired===false&&result.outcome.hazardDrawOnLineSwitch===true,'A Hazard should be drawn only if the player chooses a different line.');
+  });
+  test('Move simulation rejects a move not present in the legal candidate set',()=>{
+   const move=api.boardEngine.computeReachableMoves('sheldonian','green',1,false,[]).find(m=>m.stationId==='blackwells');
+   configure({seed:506,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}],reachableMoves:[move]});
+   const snap=api.engineState.capture();let rejected=false;
+   try{api.moveSimulation.simulateMove(snap,{stationId:'rad_cam',lineId:'magenta',steps:1,path:['sheldonian','rad_cam'],reopenedBlockers:[]});}catch(_){rejected=true;}
+   assert(rejected,'A candidate outside the legal move set must be rejected.');
+  });
+  test('Move simulation preserves live state and random-stream continuation',()=>{
+   const move=api.boardEngine.computeReachableMoves('sheldonian','green',1,false,[]).find(m=>m.stationId==='blackwells');
+   configure({seed:507,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}],reachableMoves:[move]});
+   const before=api.snapshot(),draws=api.random.drawCounts(),snap=api.engineState.capture();
+   api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
+   const after=api.snapshot();
+   assert(after.players[0].stationId===before.players[0].stationId,'Simulation must not move the live player.');
+   assert(JSON.stringify(api.random.drawCounts())===JSON.stringify(draws),'Simulation must not consume live random streams.');
+  });
+  test('Move simulation caps recent station history at six entries',()=>{
+   const move=api.boardEngine.computeReachableMoves('sheldonian','green',1,false,[]).find(m=>m.stationId==='blackwells');
+   configure({seed:508,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',recentStations:['a','b','c','d','e','f'],souvenirs:[]}],reachableMoves:[move]});
+   const snap=api.engineState.capture(),result=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
+   assert(result.snapshot.fields.players[0].recentStations.length===6,'Recent station history should remain capped at six.');
+   assert(result.snapshot.fields.players[0].recentStations.at(-1)==='blackwells','Most recent station should be appended.');
   });
   test('Engine-state capture includes simulation fields and excludes runtime callbacks',()=>{
    configure({seed:441,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'radcliffe_camera',visited:false}]}],blockers:['carfax']});

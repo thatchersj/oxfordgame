@@ -764,8 +764,9 @@
   <script src="board-data.js"></script>
   <script src="random-source.js"></script>
   <script src="engine-state.js"></script>
+  <script src="move-simulation.js"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 16.1 — Milestone 2.3 Cross-Realm Set Test Repair";
+    const GAME_BUILD_VERSION = "Engine Audit 17 — Milestone 2.4 Pure Move Simulation";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -791,7 +792,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m2-3-1';
+            const CACHE = 'oxford-game-m2-4';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -3369,6 +3370,9 @@
           serialize: snapshot => window.OxfordEngineState.serialize(snapshot),
           deserialize: serialized => window.OxfordEngineState.deserialize(serialized),
           fields: [...window.OxfordEngineState.STATE_FIELDS]
+        }),
+        moveSimulation: Object.freeze({
+          simulateMove: (snapshot, move) => window.OxfordMoveSimulation.simulateMove(snapshot, move)
         }),
         getBoard: () => ({
           stations: STATIONS.map(s => ({ id: s.id, name: s.name, type: s.type, lines: [...s.lines] })),
