@@ -19,6 +19,9 @@
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
  let api=null, diagApi=null, tests=[], lastResults=[], diagnosticsReport=null, diagnosticsRunning=false, diagnosticsRequested=false;
  const assert=(condition,message)=>{if(!condition)throw new Error(message)};
+ // The game runs in a same-origin iframe: its Set objects belong to a different JS realm.
+ // Use the intrinsic brand rather than parent-realm instanceof.
+ const isSet=value=>Object.prototype.toString.call(value)==='[object Set]' && typeof value?.has==='function' && typeof value?.add==='function';
  const test=(name,fn)=>tests.push({name,fn});
  const configure=(extra={})=>api.configure({players:[{name:'Test Human',type:'human',stationId:'sheldonian',souvenirs:[]}],...extra});
 
@@ -662,7 +665,7 @@
    assert(snap.schema==='oxford-game-engine-state'&&snap.version===1,'Snapshot schema/version should be explicit.');
    assert(api.engineState.fields.every(k=>Object.prototype.hasOwnProperty.call(snap.fields,k)),'Every declared simulation field should be captured.');
    assert(!('botTimer' in snap.fields)&&!('afterBlockerCallback' in snap.fields),'Timers and callback closures must be excluded.');
-   assert(snap.fields.blockers instanceof Set&&snap.fields.blockers.has('carfax'),'Blockers should remain a Set in memory.');
+   assert(isSet(snap.fields.blockers)&&snap.fields.blockers.has('carfax'),'Blockers should remain a Set in memory.');
   });
   test('Cloned engine states are deeply independent from the live state',()=>{
    configure({seed:442,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'radcliffe_camera',visited:false}]}],blockers:['carfax']});
@@ -675,7 +678,7 @@
   test('Engine-state JSON round-trip preserves Sets, nested data and random continuation',()=>{
    configure({seed:443,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'radcliffe_camera',visited:false}]}],blockers:['carfax']});
    const snap=api.engineState.capture(),restored=api.engineState.deserialize(api.engineState.serialize(snap));
-   assert(restored.fields.blockers instanceof Set&&restored.fields.blockers.has('carfax'),'Set should be revived.');
+   assert(isSet(restored.fields.blockers)&&restored.fields.blockers.has('carfax'),'Set should be revived.');
    assert(restored.fields.players[0].souvenirs[0].stationId==='radcliffe_camera','Nested player data should survive.');
    const r1=api.random.createStreams(snap.random),r2=api.random.createStreams(restored.random);
    assert(r1.get('dice').nextFloat()===r2.get('dice').nextFloat(),'Random stream continuation should survive serialization.');
