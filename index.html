@@ -766,9 +766,10 @@
   <script src="engine-state.js"></script>
   <script src="move-simulation.js"></script>
   <script src="turn-simulation.js"></script>
+  <script src="ai-policies.js"></script>
   <script src="game-simulation.js"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 21.1 — Milestone 2.8.1 Regression Fixture Corrections";
+    const GAME_BUILD_VERSION = "Engine Audit 22 — Milestone 2.9 Observable AI Policies and Benchmarking";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -794,7 +795,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m2-8-1';
+            const CACHE = 'oxford-game-m2-9';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -3376,6 +3377,7 @@
         moveSimulation: Object.freeze({
           simulateMove: (snapshot, move) => window.OxfordMoveSimulation.simulateMove(snapshot, move)
         }),
+        aiPolicies: Object.freeze({ createPolicy: name => window.OxfordAIPolicies.createPolicy(name), createPolicies: () => window.OxfordAIPolicies.createPolicies() }),
         gameSimulation: Object.freeze({
           observation: snapshot => window.OxfordGameSimulation.observation(snapshot),
           runTurn: (snapshot, config) => window.OxfordGameSimulation.runTurn(snapshot, config),

@@ -4,7 +4,7 @@
  */
 (function (root) {
   'use strict';
-  const E = root.OxfordEngineState, B = root.OxfordBoardData, M = root.OxfordMoveSimulation, T = root.OxfordTurnSimulation;
+  const E = root.OxfordEngineState, B = root.OxfordBoardData, M = root.OxfordMoveSimulation, T = root.OxfordTurnSimulation, P = root.OxfordAIPolicies;
   const fail = message => { throw new Error(message); };
   const copy = value => E.cloneValue(value);
   function observation(snapshot, observerId = null) {
@@ -69,7 +69,8 @@
       const queue=config.decisions?.[type];
       if(Array.isArray(queue)&&queue.length) return queue.shift();
       const acting=view.fields.players[view.fields.currentIdx];
-      const policy=config.policies?.[acting.id] || config.policies?.[acting.type] || config.policy;
+      const selected=config.policies?.[acting.id] || config.policies?.[acting.type] || config.policy;
+      const policy=typeof selected==='string'&&P?P.createPolicy(selected):selected;
       if(typeof policy==='function') return policy(type,view,opts);
       return undefined;
     }, max=config.maxTransitions || 250;

@@ -12,7 +12,7 @@
 <div class="toolbar"><button id="run">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
 <div id="status">Loading the game’s test interface…</div><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
-<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
+<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
 </main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="index.html?test=1"></iframe>
 <script>
 (() => {
@@ -1007,6 +1007,34 @@
    const result=api.gameSimulation.runTurn(api.engineState.capture(),{maxTransitions:1});
    assert(result.status==='transition-limit'&&result.transitions===1,'Transition safety limit was not enforced.');
   });
+  test('AI policy library exposes three named deterministic policies',()=>{
+   const names=['fresher','commuter','don'];for(const name of names){const p=api.aiPolicies.createPolicy(name);assert(typeof p==='function'&&p.policyName===name,'Policy metadata missing for '+name);}
+  });
+  test('Named Fresher policy completes a legal turn through production transitions',()=>{
+   configure({seed:1201,players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
+   const r=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'fresher'});assert(r.status==='turn-complete','Fresher policy turn failed: '+r.status);
+  });
+  test('Named Commuter policy completes a legal turn through production transitions',()=>{
+   configure({seed:1202,players:[{id:'a',type:'medium',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'medium',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
+   const r=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'commuter'});assert(r.status==='turn-complete','Commuter policy turn failed: '+r.status);
+  });
+  test('Named Don policy completes a legal turn through production transitions',()=>{
+   configure({seed:1203,players:[{id:'a',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}]},{id:'b',type:'hard',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'rad_cam',visited:false}]}]});
+   const r=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'don'});assert(r.status==='turn-complete','Don policy turn failed: '+r.status);
+  });
+  test('AI policy decisions are deterministic for identical observations',()=>{
+   configure({seed:1204,players:[{id:'a',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}]},{id:'b',type:'hard',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'rad_cam',visited:false}]}]});
+   const snap=api.engineState.capture(),policy=api.aiPolicies.createPolicy('don'),view=api.gameSimulation.observation(snap),opts={moves:snap.fields.reachableMoves};
+   const a=policy('move',view,opts),b=policy('move',view,opts);assert(JSON.stringify(a)===JSON.stringify(b),'Don policy changed decision for identical input.');
+  });
+  test('AI policy observations never reveal opponent Souvenir station identifiers',()=>{
+   configure({players:[{id:'a',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'hard',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
+   const snap=api.engineState.capture(),view=api.gameSimulation.observation(snap,'a');assert(view.fields.players[0].souvenirs[0].stationId==='blackwells','Own objective hidden');assert(!('stationId' in view.fields.players[1].souvenirs[0]),'Opponent objective leaked');
+  });
+  test('Unknown named AI policies are rejected explicitly',()=>{
+   let threw=false;try{api.gameSimulation.runTurn(api.engineState.capture(),{policy:'not-a-policy'});}catch(e){threw=/Unknown Oxford policy/.test(e.message);}assert(threw,'Unknown policy was not rejected.');
+  });
+
 
  }
 
