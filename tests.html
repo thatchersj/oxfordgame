@@ -12,7 +12,7 @@
 <div class="toolbar"><button id="run">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
 <div id="status">Loading the game’s test interface…</div><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
-<p class="foot">Keep this file beside <b>index.html</b>. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
+<p class="foot">Keep this file, <b>index.html</b> and <b>board-data.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
 </main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="index.html?test=1"></iframe>
 <script>
 (() => {
@@ -35,7 +35,7 @@
    const report=[
      'THE OXFORD GAME — TEST REPORT',
      `Game build: ${api?.version||'unknown'}`,
-     'Test suite: Phase 12 regression tests (AI diagnostics are separate)',
+     'Test suite: Milestone 2.1 regression + differential tests (AI diagnostics are separate)',
      `Timestamp: ${new Date().toISOString()}`,
      `Browser: ${navigator.userAgent}`,
      `Results: ${lastResults.length} tests; ${pass} passed; ${fail} failed`,
@@ -59,6 +59,123 @@
  });
  function defineTests(){
   const board=api.getBoard();
+  const engine=api.boardEngine;
+  const stationMap=new Map(board.stations.map(s=>[s.id,s]));
+  const adjacency={};
+  for(const line of board.lines){
+    adjacency[line]=new Map();
+    for(const branch of board.routes[line]){
+      for(let i=0;i<branch.length;i++){
+        const u=branch[i];
+        if(!adjacency[line].has(u))adjacency[line].set(u,new Set());
+        if(i>0){const v=branch[i-1];adjacency[line].get(u).add(v);if(!adjacency[line].has(v))adjacency[line].set(v,new Set());adjacency[line].get(v).add(u);}
+      }
+    }
+  }
+  // Frozen reference implementations transcribed from the pre-extraction game.
+  function referenceMoves(stationId,currentLine,maxSteps,canReopen,blockers){
+    const st=stationMap.get(stationId);if(!st)return[];
+    const candidateLines=currentLine?[currentLine]:st.lines;
+    const best=new Map();
+    candidateLines.forEach(lineId=>{
+      const adj=adjacency[lineId];if(!adj||!adj.has(stationId))return;
+      best.set(`${stationId}|${lineId}`,{stationId,lineId,steps:0,path:[stationId],reopenedBlockers:[]});
+      const queue=[{curr:stationId,prev:null,steps:0,path:[stationId],reopenedBlockers:[]}];
+      while(queue.length){
+        const node=queue.shift();
+        if(node.steps>0){const key=`${node.curr}|${lineId}`;if(!best.has(key)||node.steps<best.get(key).steps)best.set(key,{stationId:node.curr,lineId,steps:node.steps,path:node.path,reopenedBlockers:node.reopenedBlockers});}
+        if(node.steps>=maxSteps)continue;
+        const nbrs=Array.from(adj.get(node.curr)||[]);
+        let nextNodes=nbrs.filter(n=>n!==node.prev);if(!nextNodes.length&&node.prev)nextNodes=[node.prev];
+        for(const nxt of nextNodes){
+          const blocked=blockers.has(nxt);if(blocked&&!canReopen)continue;
+          const reopened=blocked&&!node.reopenedBlockers.includes(nxt)?[...node.reopenedBlockers,nxt]:node.reopenedBlockers;
+          queue.push({curr:nxt,prev:node.curr,steps:node.steps+1,path:[...node.path,nxt],reopenedBlockers:reopened});
+        }
+      }
+    });
+    return Array.from(best.values());
+  }
+  function referenceBlockerDistance(fromId,toId,lineId,blockers){
+    const SWITCH=3.5,DETOUR=9;
+    if(!blockers.size)return engine.graphDist(fromId,toId,lineId);
+    if(fromId===toId)return blockers.has(toId)?DETOUR:0;
+    const src=stationMap.get(fromId);if(!src)return 22;
+    const startLines=lineId?[lineId]:src.lines,dist=new Map(),pq=[];
+    startLines.forEach(l=>{const k=`${fromId}@${l}`;dist.set(k,0);pq.push({k,c:0});});
+    let result,found=false;
+    while(pq.length){
+      pq.sort((a,b)=>a.c-b.c);const {k,c}=pq.shift();if(c>(dist.get(k)??Infinity))continue;
+      const [sid,lid]=k.split('@');if(sid===toId){result=c;found=true;break;}
+      (adjacency[lid]?.get(sid)||new Set()).forEach(nid=>{const cost=1+(blockers.has(nid)?DETOUR:0),nk=`${nid}@${lid}`;if(c+cost<(dist.get(nk)??Infinity)){dist.set(nk,c+cost);pq.push({k:nk,c:c+cost});}});
+      const so=stationMap.get(sid);if(so&&so.lines.length>1)so.lines.forEach(ol=>{if(ol!==lid){const nk=`${sid}@${ol}`;if(c+SWITCH<(dist.get(nk)??Infinity)){dist.set(nk,c+SWITCH);pq.push({k:nk,c:c+SWITCH});}}});
+    }
+    return found?result:engine.graphDist(fromId,toId,lineId)+DETOUR;
+  }
+  test('Extracted movement matches the original across generated board scenarios',()=>{
+   let cases=0;
+   for(let i=0;i<board.stations.length;i+=3){
+    const origin=board.stations[i];
+    for(const line of origin.lines){
+     for(let steps=0;steps<=6;steps++){
+      const blockers=new Set();
+      for(let j=(i+steps*7)%board.stations.length;j<board.stations.length;j+=31)if(board.stations[j].id!=='sheldonian')blockers.add(board.stations[j].id);
+      for(const reopen of [false,true]){
+       const expected=referenceMoves(origin.id,line,steps,reopen,blockers);
+       const actual=engine.computeReachableMoves(origin.id,line,steps,reopen,[...blockers]);
+       assert(JSON.stringify(actual)===JSON.stringify(expected),`Movement mismatch at ${origin.id}, ${line}, roll ${steps}, reopen ${reopen}.`);
+       cases++;
+      }
+     }
+    }
+    const expected=referenceMoves(origin.id,null,6,true,new Set());
+    const actual=engine.computeReachableMoves(origin.id,null,6,true,[]);
+    assert(JSON.stringify(actual)===JSON.stringify(expected),`Uncommitted movement mismatch at ${origin.id}.`);
+    cases++;
+   }
+   assert(cases>=500,`Expected broad movement coverage; only ${cases} cases ran.`);
+  });
+  test('Extracted distance calculations match the original blocker-aware algorithm',()=>{
+   let cases=0;
+   for(let i=0;i<board.stations.length;i+=4){
+    const from=board.stations[i].id;
+    for(let j=1;j<board.stations.length;j+=17){
+     const to=board.stations[(i+j)%board.stations.length].id;
+     const blockers=new Set();
+     for(let k=(i+j*3)%board.stations.length;k<board.stations.length;k+=37)if(board.stations[k].id!=='sheldonian')blockers.add(board.stations[k].id);
+     for(const line of [null,...board.stations[i].lines]){
+      const expected=referenceBlockerDistance(from,to,line,blockers);
+      const actual=engine.blockerAwareDist(from,to,line,[...blockers]);
+      assert(Math.abs(actual-expected)<1e-9,`Distance mismatch ${from} to ${to} (${line||'any line'}).`);
+      cases++;
+     }
+    }
+   }
+   assert(cases>=500,`Expected broad distance coverage; only ${cases} cases ran.`);
+  });
+  test('Extracted furthest-station and blocker-legality helpers preserve rule results',()=>{
+   for(const st of board.stations)for(const line of st.lines){
+    const result=engine.furthestStationsOnLine(st.id,line);
+    const adj=adjacency[line],dist=new Map([[st.id,0]]),q=[st.id];
+    for(let n=0;n<q.length;n++)for(const next of adj.get(q[n])||[])if(!dist.has(next)){dist.set(next,dist.get(q[n])+1);q.push(next);}
+    const max=Math.max(0,...dist.values());
+    const expected=[...dist.entries()].filter(([,d])=>d===max).map(([id])=>id).sort((a,b)=>stationMap.get(a).name.localeCompare(stationMap.get(b).name));
+    assert(result.distance===max&&JSON.stringify(result.stations)===JSON.stringify(expected),`Furthest-station mismatch at ${st.id}/${line}.`);
+   }
+   const blockers=['st_hughs'],occupied=['st_annes'];
+   assert(!engine.isLegalBlockerDestination('sheldonian',blockers,occupied),'Sheldonian must remain illegal.');
+   assert(!engine.isLegalBlockerDestination('st_hughs',blockers,occupied),'Existing blocker must remain illegal.');
+   assert(!engine.isLegalBlockerDestination('st_annes',blockers,occupied),'Occupied station must remain illegal.');
+   assert(!engine.isLegalBlockerDestination('st_antony',blockers,occupied),'Unknown station must remain illegal.');
+   assert(!engine.isLegalBlockerDestination('st_antonys',blockers,occupied,'st_antonys'),'Reserved station must remain illegal.');
+   assert(engine.isLegalBlockerDestination('st_antonys',blockers,occupied),'Unoccupied station must remain legal.');
+  });
+  test('Pure board functions require explicit blocker inputs',()=>{
+   let movementRejected=false,distanceRejected=false;
+   try{frame.contentWindow.OxfordBoardData.computeReachableMoves('sheldonian',null,6,true);}catch(e){movementRejected=true;}
+   try{frame.contentWindow.OxfordBoardData.blockerAwareDist('sheldonian','st_hughs',null);}catch(e){distanceRejected=true;}
+   assert(movementRejected&&distanceRejected,'Pure functions accepted an omitted blocker set.');
+  });
   test('Board contains 158 uniquely identified stations',()=>{
    assert(board.stations.length===158,`Expected 158 stations; found ${board.stations.length}.`);
    const ids=board.stations.map(s=>s.id); assert(new Set(ids).size===ids.length,'Duplicate station IDs found.');
