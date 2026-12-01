@@ -765,8 +765,9 @@
   <script src="random-source.js"></script>
   <script src="engine-state.js"></script>
   <script src="move-simulation.js"></script>
+  <script src="turn-simulation.js"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 17 — Milestone 2.4 Pure Move Simulation";
+    const GAME_BUILD_VERSION = "Engine Audit 18 — Milestone 2.5 Pure Turn Continuations";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -792,7 +793,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m2-4';
+            const CACHE = 'oxford-game-m2-5';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -3374,6 +3375,16 @@
         moveSimulation: Object.freeze({
           simulateMove: (snapshot, move) => window.OxfordMoveSimulation.simulateMove(snapshot, move)
         }),
+        turnSimulation: Object.freeze({
+          relocateBlocker: (snapshot, fromId, toId) => window.OxfordTurnSimulation.relocateBlocker(snapshot, fromId, toId),
+          skipRemainingBlockers: snapshot => window.OxfordTurnSimulation.skipRemainingBlockers(snapshot),
+          chooseInterchangeLine: (snapshot, lineId) => window.OxfordTurnSimulation.chooseInterchangeLine(snapshot, lineId),
+          acknowledgeSouvenir: snapshot => window.OxfordTurnSimulation.acknowledgeSouvenir(snapshot),
+          resolveHazard: snapshot => window.OxfordTurnSimulation.resolveHazard(snapshot),
+          advanceTurn: snapshot => window.OxfordTurnSimulation.advanceTurn(snapshot),
+          completeTurn: snapshot => window.OxfordTurnSimulation.completeTurn(snapshot),
+          acknowledgeSkippedTurn: snapshot => window.OxfordTurnSimulation.acknowledgeSkippedTurn(snapshot)
+        }),
         getBoard: () => ({
           stations: STATIONS.map(s => ({ id: s.id, name: s.name, type: s.type, lines: [...s.lines] })),
           lines: Object.keys(LINES),
@@ -3414,7 +3425,9 @@
           state.dieRoll = config.dieRoll ?? null;
           state.reachableMoves = (config.reachableMoves || []).map(m => ({ ...m, path: [...(m.path || [])], reopenedBlockers: [...(m.reopenedBlockers || [])] }));
           state.pendingMoveOption = null;
-          state.pendingHazard = null;
+          state.pendingHazard = config.pendingHazard ? { ...config.pendingHazard } : null;
+          state.hazardDeck = config.hazardDeck ? config.hazardDeck.map(c => ({ ...c })) : [];
+          state.hazardDiscard = config.hazardDiscard ? config.hazardDiscard.map(c => ({ ...c })) : [];
           state.graduateSelection = null;
           state.gdsSelection = null;
           state.furthestSelection = null;
@@ -3422,6 +3435,8 @@
           state.blockerMovesLeft = 0;
           state.blockerActorId = config.blockerActorId ?? null;
           state.blockerSequence = config.blockerSequence ? window.OxfordEngineState.cloneValue(config.blockerSequence) : null;
+          state.pendingArrival = config.pendingArrival ? window.OxfordEngineState.cloneValue(config.pendingArrival) : null;
+          state.pendingTurnSkipAcknowledgement = null;
           state.blockerMovesLeft = config.blockerMovesLeft || 0;
           state.pickedUpBlocker = null;
           state.actionLog = [];

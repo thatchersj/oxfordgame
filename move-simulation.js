@@ -76,6 +76,7 @@
     const continuation = continuationFor(station, souvenir, winsAfterArrival);
 
     fields.pendingMoveOption = null;
+    fields.pendingArrival = { playerId: player.id, stationId: move.stationId, souvenirStationId: souvenir ? souvenir.stationId : null, lineId: move.lineId };
     if (reopenedBlockers.length) {
       fields.reachableMoves = [];
       fields.blockerSequenceCounter = (Number.isInteger(fields.blockerSequenceCounter) ? fields.blockerSequenceCounter : 0) + 1;
@@ -99,9 +100,17 @@
     } else if (winsAfterArrival) {
       souvenir && (souvenir.visited = true);
       fields.phase = 'GAME_OVER';
+      fields.pendingArrival = null;
       if (!fields.finishOrder.includes(player.id)) fields.finishOrder.push(player.id);
     } else if (souvenir) {
       souvenir.visited = true;
+      fields.phase = 'SOUVENIR_ACK';
+    } else if (station.lines && station.lines.size > 1) {
+      fields.phase = 'SELECT_INTERCHANGE';
+      fields.pendingArrival = null;
+    } else {
+      fields.phase = 'TURN_COMPLETE';
+      fields.pendingArrival = null;
     }
 
     return {

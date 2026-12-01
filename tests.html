@@ -12,7 +12,7 @@
 <div class="toolbar"><button id="run">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
 <div id="status">Loading the game’s test interface…</div><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
-<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
+<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
 </main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="index.html?test=1"></iframe>
 <script>
 (() => {
@@ -724,6 +724,67 @@
    const snap=api.engineState.capture(),result=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
    assert(result.snapshot.fields.players[0].recentStations.length===6,'Recent station history should remain capped at six.');
    assert(result.snapshot.fields.players[0].recentStations.at(-1)==='blackwells','Most recent station should be appended.');
+  });
+  test('Turn simulation relocates a blocker legally and completes the sequence',()=>{
+   configure({seed:601,phase:'MOVE_BLOCKER',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]}],blockers:['carfax'],blockerActorId:'p1',blockerMovesLeft:1,blockerSequence:{id:1,actorId:'p1',source:'MOVE_ONE_BLOCKER',remaining:1,pendingBlockers:['carfax'],reopened:false,movedPairs:[]}});
+   const snap=api.engineState.capture(),r=api.turnSimulation.relocateBlocker(snap,'carfax','blackwells');
+   assert(r.snapshot.fields.blockers.has('blackwells')&&!r.snapshot.fields.blockers.has('carfax'),'Blocker should move from source to destination.');
+   assert(r.snapshot.fields.phase==='TURN_COMPLETE'&&r.outcome.type==='blocker-sequence-complete','Completed sequence should expose turn completion.');
+   assert(snap.fields.blockers.has('carfax'),'Input snapshot must remain unchanged.');
+  });
+  test('Turn simulation rejects illegal blocker destinations',()=>{
+   configure({seed:602,phase:'MOVE_BLOCKER',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]}],blockers:['carfax'],blockerActorId:'p1',blockerMovesLeft:1,blockerSequence:{id:1,actorId:'p1',source:'MOVE_ONE_BLOCKER',remaining:1,pendingBlockers:['carfax'],reopened:false,movedPairs:[]}});
+   const snap=api.engineState.capture();let rejected=false;try{api.turnSimulation.relocateBlocker(snap,'carfax','sheldonian');}catch(_){rejected=true;}
+   assert(rejected,'Sheldonian must remain an illegal blocker destination.');
+  });
+  test('Turn simulation completes a six-reopened blocker before stamping the pending Souvenir',()=>{
+   const move=api.boardEngine.computeReachableMoves('sheldonian','green',6,true,['blackwells']).find(m=>m.stationId==='blackwells'&&m.reopenedBlockers.includes('blackwells'));
+   configure({seed:603,phase:'SELECT_MOVE',dieRoll:6,blockers:['blackwells'],players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',name:'Blackwell’s',visited:false}]}],reachableMoves:[move]});
+   const snap=api.engineState.capture(),m=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
+   const r=api.turnSimulation.relocateBlocker(m.snapshot,'blackwells','rad_cam');
+   assert(r.snapshot.fields.players[0].souvenirs[0].visited,'Souvenir should be stamped after blocker relocation.');
+   assert(r.snapshot.fields.phase==='SOUVENIR_ACK','Human Souvenir acknowledgement should be next.');
+   assert(!snap.fields.players[0].souvenirs[0].visited,'Source snapshot must remain unchanged.');
+  });
+  test('Turn simulation stays on an interchange line without drawing a Hazard',()=>{
+   const move=api.boardEngine.computeReachableMoves('radcliffe_obs','brown',1,false,[]).find(m=>m.stationId==='green_templeton');
+   configure({seed:604,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'radcliffe_obs',currentLine:'brown',souvenirs:[]}],reachableMoves:[move],hazardDeck:[{id:'h1',effect:'MISS_TURN',title:'Test'}]});
+   const sim=api.moveSimulation.simulateMove(api.engineState.capture(),move),before=sim.snapshot.random.drawCounts.hazard;
+   const r=api.turnSimulation.chooseInterchangeLine(sim.snapshot,'brown');
+   assert(r.outcome.type==='stayed-on-line'&&!r.outcome.hazardDrawn,'Staying should not draw a Hazard.');
+   assert(r.snapshot.fields.hazardDeck.length===1&&r.snapshot.random.drawCounts.hazard===before,'Stay must preserve deck and RNG.');
+  });
+  test('Turn simulation switches interchange line and draws exactly one Hazard',()=>{
+   const move=api.boardEngine.computeReachableMoves('radcliffe_obs','brown',1,false,[]).find(m=>m.stationId==='green_templeton');
+   configure({seed:605,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'radcliffe_obs',currentLine:'brown',souvenirs:[]}],reachableMoves:[move],hazardDeck:[{id:'h1',effect:'MISS_TURN',title:'Test'}]});
+   const sim=api.moveSimulation.simulateMove(api.engineState.capture(),move),r=api.turnSimulation.chooseInterchangeLine(sim.snapshot,'black');
+   assert(r.outcome.hazardDrawn&&r.outcome.card.id==='h1','Switch should draw the top Hazard card.');
+   assert(r.snapshot.fields.pendingHazard.id==='h1'&&r.snapshot.fields.phase==='HAZARD_RESOLUTION','Drawn card should await explicit resolution.');
+   assert(r.snapshot.random.drawCounts.hazard===sim.snapshot.random.drawCounts.hazard,'Drawing an existing deck card should not consume shuffle randomness.');
+  });
+  test('Turn simulation resolves a miss-turn Hazard without skipping the current turn',()=>{
+   configure({seed:606,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[]}],pendingHazard:{id:'h',title:'Lecture clash',desc:'Miss a turn',effect:'MISS_TURN'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());
+   assert(r.snapshot.fields.players[0].skipNextTurn&&r.snapshot.fields.phase==='TURN_COMPLETE','Miss-turn should schedule the penalty but complete the current turn.');
+  });
+  test('Turn simulation advances extra turns and consumes the flag',()=>{
+   configure({seed:607,phase:'TURN_COMPLETE',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',extraTurn:true,souvenirs:[]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[]}]});
+   const r=api.turnSimulation.completeTurn(api.engineState.capture());
+   assert(r.snapshot.fields.currentIdx===0&&r.snapshot.fields.phase==='ROLL_DIE'&&!r.snapshot.fields.players[0].extraTurn,'Extra turn should retain current player and consume flag.');
+  });
+  test('Turn simulation skips bots and exposes human missed-turn acknowledgement',()=>{
+   configure({seed:608,phase:'TURN_COMPLETE',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Bot',type:'easy',stationId:'blackwells',skipNextTurn:true,souvenirs:[]},{id:'p3',name:'Three',type:'human',stationId:'carfax',skipNextTurn:true,souvenirs:[]},{id:'p4',name:'Four',type:'human',stationId:'rad_cam',souvenirs:[]}]});
+   const r=api.turnSimulation.completeTurn(api.engineState.capture());
+   assert(r.snapshot.fields.currentIdx===2&&r.snapshot.fields.phase==='TURN_SKIP_ACK','A skipped human should be asked to acknowledge.');
+   assert(!r.snapshot.fields.players[1].skipNextTurn&&!r.snapshot.fields.players[2].skipNextTurn,'Skipped flags should be consumed.');
+   const next=api.turnSimulation.acknowledgeSkippedTurn(r.snapshot);
+   assert(next.snapshot.fields.currentIdx===3&&next.snapshot.fields.phase==='ROLL_DIE','Acknowledgement should advance to the next eligible player.');
+  });
+  test('Turn simulation preserves Hazard effects requiring player choices',()=>{
+   configure({seed:609,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]}],pendingHazard:{id:'g',title:'Oxford Graduate',desc:'Choose a station',effect:'GOTO_ANYWHERE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());
+   assert(r.outcome.type==='hazard-choice-required'&&r.outcome.effect==='GOTO_ANYWHERE','Choice-based Hazard should be surfaced, not guessed.');
+   assert(r.snapshot.fields.pendingHazard.effect==='GOTO_ANYWHERE'&&r.snapshot.fields.phase==='HAZARD_CHOICE','Pending choice must remain serializable.');
   });
   test('Engine-state capture includes simulation fields and excludes runtime callbacks',()=>{
    configure({seed:441,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'radcliffe_camera',visited:false}]}],blockers:['carfax']});
