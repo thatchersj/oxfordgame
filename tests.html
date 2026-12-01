@@ -12,7 +12,7 @@
 <div class="toolbar"><button id="run">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
 <div id="status">Loading the game’s test interface…</div><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
-<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
+<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
 </main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="index.html?test=1"></iframe>
 <script>
 (() => {
@@ -655,6 +655,49 @@
    const a=Array.from({length:8},()=>childA.nextFloat()),b=Array.from({length:8},()=>childB.nextFloat());
    assert(JSON.stringify(a)===JSON.stringify(b),'Same parent seed and fork label did not reproduce child stream.');
    return `Fork label candidate-1 produced a repeatable independent stream`;
+  });
+  test('Engine-state capture includes simulation fields and excludes runtime callbacks',()=>{
+   configure({seed:441,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'radcliffe_camera',visited:false}]}],blockers:['carfax']});
+   const snap=api.engineState.capture();
+   assert(snap.schema==='oxford-game-engine-state'&&snap.version===1,'Snapshot schema/version should be explicit.');
+   assert(api.engineState.fields.every(k=>Object.prototype.hasOwnProperty.call(snap.fields,k)),'Every declared simulation field should be captured.');
+   assert(!('botTimer' in snap.fields)&&!('afterBlockerCallback' in snap.fields),'Timers and callback closures must be excluded.');
+   assert(snap.fields.blockers instanceof Set&&snap.fields.blockers.has('carfax'),'Blockers should remain a Set in memory.');
+  });
+  test('Cloned engine states are deeply independent from the live state',()=>{
+   configure({seed:442,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'radcliffe_camera',visited:false}]}],blockers:['carfax']});
+   const original=api.engineState.capture(),copy=api.engineState.clone(original);
+   copy.fields.players[0].souvenirs[0].visited=true;copy.fields.blockers.add('high_street');
+   assert(!original.fields.players[0].souvenirs[0].visited,'Nested player/souvenir data must not be shared.');
+   assert(!original.fields.blockers.has('high_street'),'Blocker Set must not be shared.');
+   assert(!api.snapshot().players[0].souvenirs[0].visited,'Editing a clone must not alter the live game.');
+  });
+  test('Engine-state JSON round-trip preserves Sets, nested data and random continuation',()=>{
+   configure({seed:443,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'radcliffe_camera',visited:false}]}],blockers:['carfax']});
+   const snap=api.engineState.capture(),restored=api.engineState.deserialize(api.engineState.serialize(snap));
+   assert(restored.fields.blockers instanceof Set&&restored.fields.blockers.has('carfax'),'Set should be revived.');
+   assert(restored.fields.players[0].souvenirs[0].stationId==='radcliffe_camera','Nested player data should survive.');
+   const r1=api.random.createStreams(snap.random),r2=api.random.createStreams(restored.random);
+   assert(r1.get('dice').nextFloat()===r2.get('dice').nextFloat(),'Random stream continuation should survive serialization.');
+  });
+  test('Engine-state capture preserves pending movement and blocker data',()=>{
+   configure({seed:444,phase:'MOVE',dieRoll:6,blockers:['carfax'],reachableMoves:[{stationId:'high_street',lineId:'blue',path:['sheldonian','high_street'],reopenedBlockers:['carfax']}],blockerMovesLeft:1,blockerActorId:'p1',blockerSequence:{id:7,actorId:'p1',source:'test',remaining:1,pendingBlockers:['carfax'],reopened:true,sourceStations:['carfax'],currentFrom:null,movedPairs:[{from:'carfax',to:'high_street'}],startedAt:123}});
+   const snap=api.engineState.capture();
+   assert(snap.fields.phase==='MOVE'&&snap.fields.dieRoll===6,'Phase and die roll should be captured.');
+   assert(snap.fields.reachableMoves[0].path.join(',')==='sheldonian,high_street','Movement paths should be deeply copied.');
+   assert(snap.fields.blockerSequence.movedPairs[0].to==='high_street','Pending blocker sequence should be captured.');
+   const copy=api.engineState.clone(snap);copy.fields.blockerSequence.movedPairs[0].to='radcliffe_camera';
+   assert(snap.fields.blockerSequence.movedPairs[0].to==='high_street','Nested blocker sequence data must be independent.');
+  });
+  test('Engine-state clone rejects unsupported schema versions',()=>{
+   let rejected=false;try{api.engineState.clone({schema:'oxford-game-engine-state',version:999,fields:{},random:{}});}catch(_){rejected=true;}
+   assert(rejected,'Invalid schema/version must be rejected.');
+  });
+  test('Engine-state capture and copying do not consume random streams',()=>{
+   configure({seed:445});const before=api.random.drawCounts();
+   const snap=api.engineState.capture();api.engineState.serialize(snap);api.engineState.clone(snap);
+   const after=api.random.drawCounts();
+   assert(JSON.stringify(before)===JSON.stringify(after),'Capture, clone and serialization must not draw randomness.');
   });
 
  }

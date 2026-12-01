@@ -763,8 +763,9 @@
   <!-- ===================================================================== -->
   <script src="board-data.js"></script>
   <script src="random-source.js"></script>
+  <script src="engine-state.js"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 15 — Milestone 2.2 Random Source Injection";
+    const GAME_BUILD_VERSION = "Engine Audit 16 — Milestone 2.3 Independent Engine-State Copies";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -790,7 +791,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m2-2';
+            const CACHE = 'oxford-game-m2-3';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -3362,6 +3363,13 @@
           drawCounts: () => Object.fromEntries(window.OxfordRandom.STREAM_NAMES.map(name => [name, state.randomSources.get(name).getDrawCount()])),
           sample: (seed, stream, count = 5) => { const source=window.OxfordRandom.createStreams(seed).get(stream); return Array.from({length:count}, () => source.nextFloat()); }
         }),
+        engineState: Object.freeze({
+          capture: () => window.OxfordEngineState.capture(state),
+          clone: snapshot => window.OxfordEngineState.clone(snapshot),
+          serialize: snapshot => window.OxfordEngineState.serialize(snapshot),
+          deserialize: serialized => window.OxfordEngineState.deserialize(serialized),
+          fields: [...window.OxfordEngineState.STATE_FIELDS]
+        }),
         getBoard: () => ({
           stations: STATIONS.map(s => ({ id: s.id, name: s.name, type: s.type, lines: [...s.lines] })),
           lines: Object.keys(LINES),
@@ -3408,8 +3416,9 @@
           state.furthestSelection = null;
           state.directSelection = null;
           state.blockerMovesLeft = 0;
-          state.blockerActorId = null;
-          state.blockerSequence = null;
+          state.blockerActorId = config.blockerActorId ?? null;
+          state.blockerSequence = config.blockerSequence ? window.OxfordEngineState.cloneValue(config.blockerSequence) : null;
+          state.blockerMovesLeft = config.blockerMovesLeft || 0;
           state.pickedUpBlocker = null;
           state.actionLog = [];
           state.botTurnLogs = [];
