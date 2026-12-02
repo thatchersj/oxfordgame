@@ -30,7 +30,7 @@
       if (value === undefined || value === null) {
         throw new Error(`Production ${type} selector returned no legal decision for: ${decisionType}.`);
       }
-      return { __oxfordDecision: true, value, random: result.random || snapshot.random };
+      return { __oxfordDecision: true, value, random: result.random || snapshot.random, metadata: result.searchDiagnostics || null };
     };
     Object.defineProperty(policy, 'policyName', { value: `legacy-${type}` });
     return policy;

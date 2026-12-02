@@ -121,11 +121,15 @@
       if(typeof policy==='function') {
         const clock=()=>typeof performance!=='undefined'&&typeof performance.now==='function'?performance.now():Date.now();
         const started=clock();
-        try { return policy(type,view,opts,snapshot); }
-        finally {
+        let metadata=null;
+        try {
+          const selectedResult=policy(type,view,opts,snapshot);
+          metadata=selectedResult?.metadata || null;
+          return selectedResult;
+        } finally {
           if(typeof config.onDecisionTiming==='function') {
             const elapsedMs=Math.max(0,clock()-started);
-            config.onDecisionTiming({playerId:acting.id,decisionType:type,elapsedMs});
+            config.onDecisionTiming({playerId:acting.id,decisionType:type,elapsedMs,metadata});
           }
         }
       }
@@ -135,6 +139,13 @@
     const record=(name,result)=>{
       const before=current, outcome=copy(result.outcome); current=result.snapshot;
       const event={action:name,outcome};
+      if (name==='resolve-hazard') {
+        // resolveHazard's outcome describes the transition, not the card itself.
+        // Capture the card effect and actor from the pre-transition snapshot so
+        // post-game diagnostics can reliably identify MOVE_ALL_BLOCKERS.
+        event.hazardEffect=before.fields.pendingHazard?.effect || null;
+        event.hazardActorId=before.fields.players?.[before.fields.currentIdx]?.id ?? null;
+      }
       if (name==='move' && outcome?.playerId) {
         const excluded=outcome.souvenirCollected?.stationId || outcome.souvenirPending?.stationId || null;
         event.movement={playerId:outcome.playerId,before:movementDiagnostic(before.fields,outcome.playerId),after:movementDiagnostic(current.fields,outcome.playerId,excluded),souvenirCollected:!!(outcome.souvenirCollected||outcome.souvenirPending)};

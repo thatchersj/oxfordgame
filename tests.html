@@ -10,10 +10,10 @@
 <h1>The Oxford Game — Automated Test Runner</h1>
 <div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules and turn flow. AI diagnostics run independently in a separate game instance. It does not start or alter a normal game.</div>
 <div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="copy-failed" class="secondary" disabled>Copy failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button><label for="tournament-seeds" class="foot">Independent seeds</label><select id="tournament-seeds" aria-label="Independent tournament seeds"><option value="1">1 seed · 120 games</option><option value="2">2 seeds · 240 games</option><option value="3" selected>3 seeds · 360 games</option></select><button id="tournament" class="secondary" disabled>Run matched AI tournament</button><button id="download-tournament" class="secondary" disabled>Export tournament results</button></div>
-<div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 360 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Compares actual production Easy/Medium/Hard against experimental Fresher/Commuter/Don in full three-player games.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
+<div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 360 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Compares actual production Easy/Medium/Hard against experimental Fresher/Commuter/Don in full three-player games, with six legal initial blockers.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.4.0"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.4.0"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.4.1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.4.1"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -100,7 +100,10 @@
     const rng=R.createStreams(row.seed*1009+Number(row.matchId.split('-').slice(1).join(''))),ids=board.stations.map(s=>s.id).filter(id=>id!=='sheldonian');
     for(let i=ids.length-1;i>0;i--){const j=rng.get('benchmark').nextInt(i+1);[ids[i],ids[j]]=[ids[j],ids[i]];}
     const cards=deck.map(c=>({...c}));for(let i=cards.length-1;i>0;i--){const j=rng.get('hazard').nextInt(i+1);[cards[i],cards[j]]=[cards[j],cards[i]];}
-    api.configure({seed:row.seed*1009+Number(row.matchId.split('-').slice(1).join('')),players:row.strategies.map((strategy,i)=>({id:`p${i+1}`,name:strategy,type:strategy.startsWith('legacy-')?strategy.slice(7):strategy,stationId:'sheldonian',currentLine:null,souvenirs:ids.slice(i*6,i*6+6).map(stationId=>({stationId,visited:false}))})),hazardDeck:cards,blockers:[]});
+    // The live game starts with two blockers per player. Use a shared seeded
+    // layout per matched group so seat permutations differ only by strategy.
+    const initialBlockers=sim.initialBlockerLayout(board.stations.map(st=>st.id),6,rng.get('benchmark'));
+    api.configure({seed:row.seed*1009+Number(row.matchId.split('-').slice(1).join('')),players:row.strategies.map((strategy,i)=>({id:`p${i+1}`,name:strategy,type:strategy.startsWith('legacy-')?strategy.slice(7):strategy,stationId:'sheldonian',currentLine:null,souvenirs:ids.slice(i*6,i*6+6).map(stationId=>({stationId,visited:false}))})),hazardDeck:cards,blockers:initialBlockers,initialBlockersLeft:[0,0,0]});
     return api.engineState.capture();
    };
    tournamentReport=await sim.runBatch(schedule,createSnapshot,{maxTurns:360,maxTransitions:12000,batchSize:1,onProgress:p=>{
@@ -226,7 +229,7 @@
   });
   test('Blockers on both sides of a non-interchange create six-dependent entrapment',()=>{
    const B=frame.contentWindow.OxfordBoardData;
-   const result=B.blockerEntrapmentStatus('st_hughs','black',new Set(['st_marg_w','st_marg_e']));
+   const result=B.blockerEntrapmentStatus('st_hughs','black',new Set(['st_antonys','park_town']));
    assert(result.status==='six-dependent','Expected six-dependent entrapment when both routes to the next interchange are blocked.');
    assert(result.directions.length===2&&result.directions.every(x=>x.status==='blocked'),'Both directional routes should be blocked before their next interchange.');
   });
@@ -244,7 +247,7 @@
   test('Tournament progress diagnostics separate six-dependent movement from AI progress',()=>{
    const bench=frame.contentWindow.OxfordTournamentBenchmark;
    const fake={status:'turn-limit',snapshot:{fields:{players:[{id:'p1',startStationId:'st_hughs'}]}},trace:[
-    {action:'resolve-hazard',turn:4,outcome:{source:'MOVE_ALL_BLOCKERS'}},
+    {action:'resolve-hazard',turn:4,hazardEffect:'MOVE_ALL_BLOCKERS',hazardActorId:'p1',outcome:{type:'blocker-relocation-required',count:6}},
     {action:'move',turn:4,outcome:{playerId:'p1',stationId:'st_hughs'},movement:{playerId:'p1',before:{objectiveDistance:8},after:{objectiveDistance:7,entrapment:'six-dependent',blockedObjectives:2,remainingObjectives:3,reachableObjectives:1}}}
    ]};
    const row=bench.diagnose(fake,{p1:'don'}).players[0];
@@ -252,6 +255,31 @@
    assert(row.blockerConstraint.sixDependentMoves===1&&row.blockerConstraint.moveAllBlockerHazards===1&&row.blockerConstraint.sixDependentAtNextMoveAfterMoveAll===1,'Blocker entrapment or MOVE_ALL_BLOCKERS was not recorded.');
    assert(row.blockerConstraint.blockedObjectiveObservations===2&&row.blockerConstraint.observationsWithNoReachableObjective===0,'Blocked objective reachability metrics were not recorded.');
    assert(!JSON.stringify(row).includes('stationId'),'Diagnostic summary must not expose Souvenir target station IDs.');
+  });
+  test('Tournament initial blocker layout models two blockers per player and permits Souvenir stations',()=>{
+   const sim=frame.contentWindow.OxfordTournamentBenchmark,rng=frame.contentWindow.OxfordRandom.createStreams(991).get('benchmark');
+   const ids=['sheldonian','blackwells','carfax','bodleian','westgate','rad_cam','st_aldates','jericho_health'];
+   const first=sim.initialBlockerLayout(ids,6,rng),second=sim.initialBlockerLayout(ids,6,frame.contentWindow.OxfordRandom.createStreams(991).get('benchmark'));
+   assert(first.length===6&&new Set(first).size===6,'Tournament did not create six unique initial blockers.');
+   assert(!first.includes('sheldonian'),'Sheldonian must never receive an initial blocker.');
+   assert(JSON.stringify(first)===JSON.stringify(second),'Initial blocker layout is not deterministic for a fixed seed.');
+   assert(sim.initialBlockerLayout(['sheldonian','blackwells'],1)[0]==='blackwells','Souvenir destinations must remain eligible for blockers.');
+  });
+  test('Hard AI search budget falls back to a legal deterministic move',()=>{
+   const api=frame.contentWindow.OxfordGameTest,B=frame.contentWindow.OxfordBoardData;
+   configure({players:[{id:'p1',name:'Hard',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]}],blockers:['carfax']});
+   const snapshot=api.engineState.capture(),moves=B.computeReachableMoves('sheldonian','green',4,false,new Set(['carfax']));
+   const result=api.evaluateProductionAIMoveFromSnapshot(snapshot,moves,'hard','p1',0);
+   assert(!!result.move&&moves.some(m=>m.stationId===result.move.stationId&&m.lineId===result.move.lineId),'Budget fallback did not return a legal move.');
+   assert(result.searchDiagnostics?.budgetExceeded&&result.searchDiagnostics?.fallbackUsed&&result.searchDiagnostics.budgetMs===0,'Hard AI did not report its budget fallback.');
+  });
+  test('MOVE_ALL_BLOCKERS hazard effect is captured before hazard resolution',()=>{
+   const api=frame.contentWindow.OxfordGameTest,G=frame.contentWindow.OxfordGameSimulation;
+   configure({phase:'HAZARD_RESOLUTION',players:[{id:'a',name:'Actor',type:'easy',stationId:'sheldonian',souvenirs:[]},{id:'b',name:'Other',type:'easy',stationId:'carfax',souvenirs:[]}],blockers:['st_aldates','westgate'],pendingHazard:{id:'move-all-test',title:'Test',effect:'MOVE_ALL_BLOCKERS'}});
+   const snapshot=api.engineState.capture();
+   const result=G.runTurn(snapshot,{policy:'fresher',maxTransitions:100});
+   const event=result.trace.find(x=>x.action==='resolve-hazard');
+   assert(!!event&&event.hazardEffect==='MOVE_ALL_BLOCKERS'&&event.hazardActorId==='a','Hazard trace omitted the actual card effect or acting player.');
   });
   test('Pure board functions require explicit blocker inputs',()=>{
    let movementRejected=false,distanceRejected=false;
@@ -1204,7 +1232,7 @@
   test('Tournament aggregation keeps incomplete games separate from wins',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const a=t.aggregate([{status:'turn-limit',winner:'p1',turns:12,gameRuntimeMs:4,players:[{id:'p1',strategy:'legacy-easy',finished:true,souvenirsCollected:6},{id:'p2',strategy:'don',finished:false,souvenirsCollected:4}]}]);assert(a.strategies['legacy-easy'].wins===1&&a.strategies.don.wins===0&&a.strategies.don.incomplete===1&&a.gameStatuses['turn-limit']===1,'Tournament result classification is incorrect.');});
   test('Tournament schedule creates independent matched seed batches',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,a=t.buildSchedule([7]),b=t.buildSchedule([7,8,9]);assert(a.length===120&&b.length===360,'Seed batches have the wrong game count.');assert(new Set(b.map(x=>x.seed)).size===3,'Independent seed labels were not retained.');assert(b.filter(x=>x.seed===8).length===120,'Each seed must contain one complete matched schedule.');});
   test('Decision timing summary reports count, mean, median and p95',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,m=t.decisionSummary([1,2,3,4,100]);assert(m.count===5&&m.averageMs===22&&m.medianMs===3&&m.p95Ms===100,'Decision timing statistics are incorrect.');});
-  test('Tournament aggregation attributes decision time only to the deciding strategy',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,g={winner:'p1',turns:5,gameRuntimeMs:900,decisionTiming:[{strategy:'fresher',decisionType:'move',elapsedMs:2},{strategy:'don',decisionType:'interchange',elapsedMs:4}],players:[{id:'p1',strategy:'fresher',finished:true,souvenirsCollected:6},{id:'p2',strategy:'don',finished:false,souvenirsCollected:2}]},a=t.aggregate([g]);assert(a.strategies.fresher.decisionTiming.totalMs===2&&a.strategies.don.decisionTiming.totalMs===4,'Decision time was not attributed to the selecting strategy.');assert(a.strategies['legacy-easy'].decisionTiming.count===0,'Uninvolved strategy received decision time.');});
+  test('Tournament aggregation attributes decision time only to the deciding strategy',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,g={winner:'p1',turns:5,gameRuntimeMs:900,decisionTiming:[{strategy:'fresher',decisionType:'move',elapsedMs:2},{strategy:'don',decisionType:'interchange',elapsedMs:4},{strategy:'legacy-hard',decisionType:'move',elapsedMs:1200,metadata:{fallbackUsed:true}}],players:[{id:'p1',strategy:'fresher',finished:true,souvenirsCollected:6},{id:'p2',strategy:'don',finished:false,souvenirsCollected:2}]},a=t.aggregate([g]);assert(a.strategies.fresher.decisionTiming.totalMs===2&&a.strategies.don.decisionTiming.totalMs===4,'Decision time was not attributed to the selecting strategy.');assert(a.strategies['legacy-easy'].decisionTiming.count===0,'Uninvolved strategy received decision time.');assert(a.strategies['legacy-hard'].hardSearchBudgetFallbacks===1,'Hard AI budget fallback was not counted.');});
   test('Stall diagnostics count revisits and repeated movement without Souvenirs',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,r={status:'turn-limit',snapshot:{fields:{players:[{id:'p1'}]}},trace:[{action:'move',turn:1,outcome:{playerId:'p1',stationId:'a'}},{action:'move',turn:2,outcome:{playerId:'p1',stationId:'b'}},{action:'move',turn:3,outcome:{playerId:'p1',stationId:'a'}},{action:'move',turn:4,outcome:{playerId:'p1',stationId:'b'}}]},d=t.diagnose(r,{p1:'fresher'});assert(d.gameStalled&&d.players[0].stationRevisits===2&&d.players[0].repeatedTwoStationPatternCount===2&&d.players[0].maxMovesWithoutSouvenir===4,'Stall diagnostics missed the repeated route.');});
   test('Unknown legacy AI tiers are rejected explicitly',()=>{
    let threw=false;try{api.legacyAI.createPolicy('super-hard');}catch(e){threw=/Unknown legacy Oxford AI tier/.test(e.message);}assert(threw,'Unknown production tier was accepted.');

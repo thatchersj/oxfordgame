@@ -291,21 +291,43 @@
       else {
         const startLines = lineId ? [lineId] : Array.from(src.lines);
         const dist = new Map(), pq = [];
-        startLines.forEach(l => { const k = `${fromId}@${l}`; dist.set(k, 0); pq.push({ k, c: 0 }); });
+        // Binary min-heap avoids repeatedly sorting/shifting the whole frontier.
+        // This path is used heavily by Hard AI rollouts when blockers are present.
+        const push = item => {
+          let i = pq.length; pq.push(item);
+          while (i > 0) { const parent = (i - 1) >> 1; if (pq[parent].c <= item.c) break; pq[i] = pq[parent]; i = parent; }
+          pq[i] = item;
+        };
+        const pop = () => {
+          const first = pq[0], last = pq.pop();
+          if (pq.length) {
+            let i = 0;
+            while (true) {
+              const left = i * 2 + 1, right = left + 1;
+              if (left >= pq.length) break;
+              let child = left;
+              if (right < pq.length && pq[right].c < pq[left].c) child = right;
+              if (pq[child].c >= last.c) break;
+              pq[i] = pq[child]; i = child;
+            }
+            pq[i] = last;
+          }
+          return first;
+        };
+        startLines.forEach(l => { const k = `${fromId}@${l}`; dist.set(k, 0); push({ k, c: 0 }); });
         let found = false;
         while (pq.length) {
-          pq.sort((a, b) => a.c - b.c);
-          const { k, c } = pq.shift();
+          const { k, c } = pop();
           if (c > (dist.get(k) ?? Infinity)) continue;
           const [sid, lid] = k.split('@');
           if (sid === toId) { result = c; found = true; break; }
           (ADJACENCY[lid]?.get(sid) || new Set()).forEach(nid => {
             const stepCost = 1 + (blockerSet.has(nid) ? BLOCKER_DETOUR_COST : 0), nk = `${nid}@${lid}`;
-            if (c + stepCost < (dist.get(nk) ?? Infinity)) { dist.set(nk, c + stepCost); pq.push({ k: nk, c: c + stepCost }); }
+            if (c + stepCost < (dist.get(nk) ?? Infinity)) { dist.set(nk, c + stepCost); push({ k: nk, c: c + stepCost }); }
           });
           const stObj = STATION_MAP.get(sid);
           if (stObj && stObj.lines.size > 1) stObj.lines.forEach(ol => {
-            if (ol !== lid) { const nk = `${sid}@${ol}`; if (c + SWITCH_PENALTY < (dist.get(nk) ?? Infinity)) { dist.set(nk, c + SWITCH_PENALTY); pq.push({ k: nk, c: c + SWITCH_PENALTY }); } }
+            if (ol !== lid) { const nk = `${sid}@${ol}`; if (c + SWITCH_PENALTY < (dist.get(nk) ?? Infinity)) { dist.set(nk, c + SWITCH_PENALTY); push({ k: nk, c: c + SWITCH_PENALTY }); } }
           });
         }
         if (!found) result = graphDist(fromId, toId, lineId) + BLOCKER_DETOUR_COST;

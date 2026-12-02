@@ -11,6 +11,14 @@
   return rows;
  }
  const percentile=(values,p)=>{if(!values.length)return 0;const a=[...values].sort((x,y)=>x-y),i=Math.max(0,Math.min(a.length-1,Math.ceil(p*a.length)-1));return a[i];};
+ function initialBlockerLayout(stationIds, count=6, random=null){
+  if(!Array.isArray(stationIds))throw new TypeError('Initial blocker layout requires station IDs.');
+  if(!Number.isInteger(count)||count<0)throw new TypeError('Initial blocker count must be a non-negative integer.');
+  const pool=[...new Set(stationIds.filter(id=>id&&id!=='sheldonian'))];
+  if(random&&typeof random.nextInt==='function')for(let i=pool.length-1;i>0;i--){const j=random.nextInt(i+1);[pool[i],pool[j]]=[pool[j],pool[i]];}
+  if(pool.length<count)throw new Error(`Cannot place ${count} initial blockers on ${pool.length} eligible stations.`);
+  return pool.slice(0,count);
+ }
  function decisionSummary(samples){
   const times=samples.map(x=>typeof x==='number'?x:x.elapsedMs).filter(Number.isFinite);
   return {count:times.length,totalMs:times.reduce((a,b)=>a+b,0),averageMs:times.length?times.reduce((a,b)=>a+b,0)/times.length:0,medianMs:percentile(times,.5),p95Ms:percentile(times,.95),maxMs:times.length?times.reduce((a,b)=>Math.max(a,b),-Infinity):0};
@@ -20,7 +28,7 @@
   players.forEach(p=>byId[p.id]={id:p.id,strategy:assignment[p.id],visits:[p.startStationId||'sheldonian'],uniqueStations:new Set([p.startStationId||'sheldonian']),moveCount:0,souvenirCount:0,consecutiveMovesWithoutSouvenir:0,maxMovesWithoutSouvenir:0,lastSouvenirTurn:0,cycleRepeats:0,progressImproved:0,progressWorsened:0,progressUnchanged:0,objectiveTargetChanges:0,blockerEntrappedMoves:0,blockerConstrainedMoves:0,blockedObjectiveObservations:0,unreachableObjectiveObservations:0,entrapmentTurns:new Set(),moveAllBlockerHazards:0,entrapmentAfterMoveAll:0,pendingMoveAllObservation:false,sixDependentEntrances:0,sixDependentEscapes:0});
   (result.trace||[]).forEach(event=>{
    const o=event.outcome||{};
-   if(event.action==='resolve-hazard' && o.source==='MOVE_ALL_BLOCKERS') Object.values(byId).forEach(d=>{d.moveAllBlockerHazards++;d.pendingMoveAllObservation=true;});
+   if(event.action==='resolve-hazard' && event.hazardEffect==='MOVE_ALL_BLOCKERS') Object.values(byId).forEach(d=>{d.moveAllBlockerHazards++;d.pendingMoveAllObservation=true;});
    if(event.action==='move' && event.movement && byId[event.movement.playerId]){
     const d=byId[event.movement.playerId],m=event.movement,b=m.before,a=m.after;
     if(m.souvenirCollected)d.objectiveTargetChanges++;
@@ -64,13 +72,13 @@
   return metrics(result,assignment,Math.max(0,end-start),timings);
  }
  function aggregate(games){
-  const out={};STRATEGIES.forEach(s=>out[s]={games:0,wins:0,completed:0,incomplete:0,turnsTotal:0,souvenirsTotal:0,decisionTiming:decisionSummary([]),decisionTypes:{},objectiveProgress:{improved:0,worsened:0,unchanged:0,targetSetChanged:0},blockerConstraint:{movementObservations:0,sixDependentMoves:0,partiallyConstrainedMoves:0,sixDependentTurns:0,moveAllBlockerHazards:0,sixDependentAtNextMoveAfterMoveAll:0,sixDependentEntrances:0,sixDependentEscapes:0,blockedObjectiveObservations:0,observationsWithNoReachableObjective:0}});
+  const out={};STRATEGIES.forEach(s=>out[s]={games:0,wins:0,completed:0,incomplete:0,turnsTotal:0,souvenirsTotal:0,decisionTiming:decisionSummary([]),decisionTypes:{},hardSearchBudgetFallbacks:0,objectiveProgress:{improved:0,worsened:0,unchanged:0,targetSetChanged:0},blockerConstraint:{movementObservations:0,sixDependentMoves:0,partiallyConstrainedMoves:0,sixDependentTurns:0,moveAllBlockerHazards:0,sixDependentAtNextMoveAfterMoveAll:0,sixDependentEntrances:0,sixDependentEscapes:0,blockedObjectiveObservations:0,observationsWithNoReachableObjective:0}});
   const samples={};STRATEGIES.forEach(s=>samples[s]=[]);
   const statuses={};games.forEach(g=>{
    statuses[g.status]=(statuses[g.status]||0)+1;
    g.players.forEach(p=>{const a=out[p.strategy];a.games++;a.completed+=p.finished?1:0;a.incomplete+=p.finished?0:1;a.souvenirsTotal+=p.souvenirsCollected;a.turnsTotal+=g.turns||0;if(g.winner===p.id)a.wins++;});
    (g.stallDiagnostics?.players||[]).forEach(row=>{const a=out[row.strategy];if(!a)return;const p=row.objectiveProgress||{},b=row.blockerConstraint||{};Object.keys(a.objectiveProgress).forEach(k=>a.objectiveProgress[k]+=p[k]||0);Object.keys(a.blockerConstraint).forEach(k=>{if(k!=='movementObservations')a.blockerConstraint[k]+=b[k]||0;});a.blockerConstraint.movementObservations+=row.moveCount||0;});
-   (g.decisionTiming||[]).forEach(x=>{if(samples[x.strategy])samples[x.strategy].push(x);});
+   (g.decisionTiming||[]).forEach(x=>{if(samples[x.strategy])samples[x.strategy].push(x);if(x.strategy==='legacy-hard'&&x.metadata?.fallbackUsed)out[x.strategy].hardSearchBudgetFallbacks++;});
   });
   Object.entries(out).forEach(([s,a])=>{
    a.winRate=a.games?a.wins/a.games:0;a.averageSouvenirs=a.games?a.souvenirsTotal/a.games:0;a.averageTurns=a.games?a.turnsTotal/a.games:0;
@@ -87,7 +95,7 @@
    onProgress({completed:i+1,total:schedule.length,game:games[games.length-1]});
    if((i+1)%batchSize===0) await new Promise(resolve=>setTimeout(resolve,0));
   }
-  return {schema:'oxford-ai-tournament-v3',createdAt:new Date().toISOString(),method:'Matched full-game three-player races across independent seeds; all 20 strategy trios and six seat permutations per seed. Each matched group shares its seed, Souvenir allocation and shuffled 70-card Hazard deck.',timingDefinition:'Decision timing measures synchronous policy-selector execution only, excluding game simulation, observation construction and rendering. gameRuntimeMs is measured once per game and is not attributed to individual strategies.',diagnosticDefinition:'Post-game diagnostics use each player’s own nearest-objective distance and blocker-aware reachability, plus public blocker layout and movement outcomes. New diagnostic fields contain distances/counts and public player positions, not target lists; the existing game-event trace retains its normal movement/collection station IDs. No unvisited opponent target IDs are added. Six-dependent entrapment means both directions from a non-interchange are blocked before the next reachable interchange; it is reported separately from AI progress. Strategy summaries aggregate progress and blocker-constraint metrics.',strategies:[...STRATEGIES],seeds:[...new Set(schedule.map(x=>x.seed))],games,summary:aggregate(games)};
+  return {schema:'oxford-ai-tournament-v4',createdAt:new Date().toISOString(),method:'Matched full-game three-player races across independent seeds; all 20 strategy trios and six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},timingDefinition:'Decision timing measures synchronous policy-selector execution only, excluding game simulation, observation construction and rendering. gameRuntimeMs is measured once per game and is not attributed to individual strategies.',diagnosticDefinition:'Post-game diagnostics use each player’s own nearest-objective distance and blocker-aware reachability, plus public blocker layout and movement outcomes. Each matched game begins with six seeded legal blockers; Souvenir destinations remain eligible. Hazard traces preserve the card effect before resolution so MOVE_ALL_BLOCKERS exposure is attributed correctly. New diagnostic fields contain distances/counts and public player positions, not target lists; the existing game-event trace retains its normal movement/collection station IDs. No unvisited opponent target IDs are added. Six-dependent entrapment means both directions from a non-interchange are blocked before the next reachable interchange; it is reported separately from AI progress. Strategy summaries aggregate progress, blocker-constraint metrics and Hard AI search-budget fallbacks.',strategies:[...STRATEGIES],seeds:[...new Set(schedule.map(x=>x.seed))],games,summary:aggregate(games)};
  }
- root.OxfordTournamentBenchmark=Object.freeze({STRATEGIES,buildSchedule,runOne,aggregate,runBatch,decisionSummary,diagnose});
+ root.OxfordTournamentBenchmark=Object.freeze({STRATEGIES,buildSchedule,runOne,aggregate,runBatch,decisionSummary,diagnose,initialBlockerLayout});
 })(typeof window!=='undefined'?window:globalThis);
