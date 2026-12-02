@@ -13,7 +13,7 @@
 <div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 210 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Compares production Easy/Medium/Hard and experimental Fresher/Commuter/Don/Route Planner in full three-player games, with six legal initial blockers.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.1"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.2"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.2"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -1249,6 +1249,22 @@
    const choice=policy('move',view,{moves},snap);
    assert(moves.some(m=>m.stationId===choice.stationId&&m.steps===choice.steps),'Route Planner returned a move outside the legal option set.');
    assert(view.fields.players.filter(x=>x.id!==view.fields.players[view.fields.currentIdx].id).every(x=>x.souvenirs.every(y=>!('stationId'in y))),'Route Planner observation exposed an opponent target.');
+  });
+  test('Route Planner interchange choice minimises the complete remaining tour',()=>{
+   const snap=api.engineState.capture(),view=api.gameSimulation.observation(snap),p=view.fields.players[view.fields.currentIdx];
+   p.stationId='carfax';p.currentLine='green';p.souvenirs=[{stationId:'westgate',visited:false},{stationId:'magdalen',visited:false},{stationId:'st_hughs',visited:false}];
+   const lines=api.getBoard().stations.find(x=>x.id==='carfax').lines,policy=api.aiPolicies.createPolicy('route-planner');
+   const costs=lines.map(line=>({line,cost:api.aiPolicies.routePlanFrom(view,'carfax',p.souvenirs.map(x=>x.stationId),line).cost})).sort((a,b)=>a.cost-b.cost||a.line.localeCompare(b.line));
+   const chosen=policy('interchange',view,{lines});
+   assert(chosen===costs[0].line,'Interchange choice did not follow the minimum complete-tour cost.');
+  });
+  test('Route Planner special destinations optimise the full remaining tour, not the nearest target',()=>{
+   const snap=api.engineState.capture(),view=api.gameSimulation.observation(snap),p=view.fields.players[view.fields.currentIdx];
+   p.stationId='carfax';p.souvenirs=[{stationId:'westgate',visited:false},{stationId:'magdalen',visited:false},{stationId:'st_hughs',visited:false}];
+   const stations=api.getBoard().stations.map(x=>x.id),policy=api.aiPolicies.createPolicy('route-planner');
+   const expected=stations.map(id=>({id,cost:api.aiPolicies.routeCostFrom(view,id,p.souvenirs.map(x=>x.stationId)).plan.cost,hit:p.souvenirs.some(x=>x.stationId===id)})).sort((a,b)=>a.cost-b.cost||(a.hit===b.hit?a.id.localeCompare(b.id):a.hit?-1:1))[0].id;
+   const chosen=policy('graduate-destination',view,{stations});
+   assert(chosen===expected,'Graduate destination did not minimise the complete remaining tour.');
   });
   test('Tournament schedule covers all 35 three-strategy matchups and six seat orders',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const rows=t.buildSchedule([7]);assert(rows.length===210,'Expected 210 matched games, got '+rows.length);assert(new Set(rows.map(x=>x.strategies.join('|'))).size===210,'Seat permutations are missing or duplicated.');});
   test('Tournament aggregation keeps incomplete games separate from wins',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const a=t.aggregate([{status:'turn-limit',winner:'p1',turns:12,gameRuntimeMs:4,players:[{id:'p1',strategy:'legacy-easy',finished:true,souvenirsCollected:6},{id:'p2',strategy:'don',finished:false,souvenirsCollected:4}]}]);assert(a.strategies['legacy-easy'].wins===1&&a.strategies.don.wins===0&&a.strategies.don.incomplete===1&&a.gameStatuses['turn-limit']===1,'Tournament result classification is incorrect.');});
