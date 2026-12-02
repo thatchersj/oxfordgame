@@ -230,7 +230,7 @@
       if(result.status!=='turn-complete')return {snapshot:current,status:result.status,turns,transitions:allTrace.length,trace:allTrace,decision:result.decision,options:result.options,phase:result.phase};
       turns++;
     }
-    return {snapshot:current,status:current.fields.phase==='GAME_OVER'?'game-over':'turn-limit',winner:current.fields.finishOrder?.[0]||null,turns,transitions:allTrace.length,trace:allTrace,policyDiagnostics:Object.fromEntries(Object.entries(policyInstances).filter(([,p])=>p?.policyName==='committed-route-planner').map(([key,p])=>{const m=p.memory;return [key,{routeChanges:m.routeChanges,materialSwitches:m.materialSwitches,forcedReplans:m.forcedReplans,reassessments:m.reassessments,positionReplans:m.positionReplans,switchReasons:m.switchReasons.slice()}];}))};
+    return {snapshot:current,status:current.fields.phase==='GAME_OVER'?'game-over':'turn-limit',winner:current.fields.finishOrder?.[0]||null,turns,transitions:allTrace.length,trace:allTrace,policyDiagnostics:Object.fromEntries(Object.entries(policyInstances).filter(([,p])=>p?.policyName==='committed-route-planner').map(([key,p])=>{const m=p.memory;return [key,{routeChanges:m.routeChanges,materialSwitches:m.materialSwitches,forcedReplans:m.forcedReplans,reassessments:m.reassessments,positionReplans:m.positionReplans,switchReasons:m.switchReasons.slice(),assessments:m.assessments.map(x=>({...x,committedOrder:x.committedOrder.slice(),optimalOrder:x.optimalOrder.slice()}))}];}))};
   }
   root.OxfordGameSimulation=Object.freeze({observation,runTurn,runGame,defaultPolicy});
 })(typeof window !== 'undefined' ? window : globalThis);

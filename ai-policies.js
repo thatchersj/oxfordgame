@@ -147,7 +147,7 @@
   const threshold=Number.isFinite(options.switchThreshold)?Math.max(0,options.switchThreshold):0.15;
   const memory={target:null,order:[],lastStation:null,lastBlockerSignature:'',lastRouteCost:null,
    routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,positionReplans:0,
-   targetHistory:[],switchReasons:[]};
+   targetHistory:[],switchReasons:[],assessments:[]};
   const routeCostForOrder=(view,from,order,startLine)=>{
    const blockers=view.fields.blockers||[];let at=from,line=startLine,cost=0;
    for(const target of order.concat(['sheldonian'])){
@@ -188,9 +188,17 @@
     memory.targetHistory.push({from:oldTarget,to:target,reason:reason||'replan'});
     memory.switchReasons.push(reason||'replan');
    }
+   const committedCostNow=routeCostForOrder(view,p.stationId,order,p.currentLine);
+   const optimalCost=Number.isFinite(optimal.cost)?optimal.cost:routeCostForOrder(view,p.stationId,optimal.order,p.currentLine);
+   memory.assessments.push({playerId:p.id,turn:f.turn||null,position:p.stationId,line:p.currentLine||null,
+    remainingObjectiveCount:goals.length,committedOrder:order.slice(),optimalOrder:(optimal.order||[]).slice(),
+    committedCost:committedCostNow,optimalCost,absoluteImprovement:committedCostNow-optimalCost,
+    relativeImprovement:committedCostNow>0?(committedCostNow-optimalCost)/committedCostNow:0,
+    targetValid:!!stillValid,blockerSignature,reason:reason||'retain-commitment',forced:!!forced,
+    routeChanged:!!(oldTarget&&(target!==oldTarget||oldOrder!==newOrder))});
    memory.target=target;memory.order=order;memory.lastStation=p.stationId;
    memory.lastBlockerSignature=blockerSignature;
-   memory.lastRouteCost=routeCostForOrder(view,p.stationId,order,p.currentLine);
+   memory.lastRouteCost=committedCostNow;
    memory.reassessments++;
    return {p,goals,order,target};
   }

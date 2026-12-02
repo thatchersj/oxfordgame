@@ -9,11 +9,17 @@
 <body><main class="wrap">
 <h1>The Oxford Game — Automated Test Runner</h1>
 <div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules and turn flow. AI diagnostics run independently in a separate game instance. It does not start or alter a normal game.</div>
-<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="copy-failed" class="secondary" disabled>Copy failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button><label for="tournament-seeds" class="foot">Independent seeds</label><select id="tournament-seeds" aria-label="Independent tournament seeds"><option value="1">1 seed · 336 games</option><option value="2">2 seeds · 672 games</option><option value="3">3 seeds · 1008 games</option></select><button id="tournament" class="secondary" disabled>Run matched AI tournament</button><button id="download-tournament" class="secondary" disabled>Export tournament results</button></div>
-<div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 336 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Compares production Easy/Medium/Hard and experimental Fresher/Commuter/Don/Route Planner in full three-player games, with six legal initial blockers.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
+<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="copy-failed" class="secondary" disabled>Copy failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button><label for="tournament-seeds" class="foot">Independent seeds</label><select id="tournament-seeds" aria-label="Independent tournament seeds"><option value="1">1 seed</option><option value="2">2 seeds</option><option value="3">3 seeds</option></select><button id="tournament" class="secondary" disabled>Run matched AI tournament</button><button id="download-tournament" class="secondary" disabled>Export tournament results</button></div>
+<section class="panel" id="tournament-selection">
+<b>Strategies included in tournament:</b>
+<div class="toolbar" style="margin:10px 0"><button id="strategy-all" class="secondary" type="button">Select all</button><button id="strategy-none" class="secondary" type="button">Clear selection</button></div>
+<div id="strategy-options" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:9px"></div>
+<div class="foot" id="tournament-estimate" style="margin-top:12px">8 strategies · 56 combinations · 336 games per seed</div>
+</section>
+<div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 336 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every three-strategy combination selected above, with all six seating permutations and six legal initial blockers.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.3.1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.3.1"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.4"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.4"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -27,7 +33,7 @@
 
  frame.addEventListener('load',()=>{
    try { api=frame.contentWindow.OxfordGameTest; if(!api)throw new Error('Test interface not found. Check that index.html is the paired game build.');
-     $('status').textContent=`Game test interface ready (${api.version}).`; defineTests(); $('tournament').disabled=false; $('run').disabled=false; $('run-all').disabled=false; $('rerun').disabled=false; $('diagnostics').disabled=false; if(new URLSearchParams(location.search).get('run')==='1') run();
+     $('status').textContent=`Game test interface ready (${api.version}).`; defineTests(); updateTournamentEstimate(); $('run').disabled=false; $('run-all').disabled=false; $('rerun').disabled=false; $('diagnostics').disabled=false; if(new URLSearchParams(location.search).get('run')==='1') run();
    } catch(e){$('status').textContent='Could not connect to the game: '+e.message;}
  });
  $('run').disabled=true; $('run-all').disabled=true; $('rerun').disabled=true; $('diagnostics').disabled=true;
@@ -89,11 +95,34 @@
  });
  $('tournament').addEventListener('click',runTournament);
  $('download-tournament').addEventListener('click',()=>{if(!tournamentReport)return;const blob=new Blob([JSON.stringify(tournamentReport,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-milestone-3.5-ai-tournament.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);});
+ const tournamentStrategies=['legacy-easy','legacy-medium','legacy-hard','fresher','commuter','don','route-planner','committed-route-planner'];
+ function getSelectedStrategies(){return tournamentStrategies.filter(s=>$('strategy-'+s).checked);}
+ function updateTournamentEstimate(){
+  const n=getSelectedStrategies().length,c=n<3?0:n*(n-1)*(n-2)/6,seeds=Number($('tournament-seeds').value)||1;
+  $('tournament-estimate').textContent=`${n} strategies · ${c} combinations · ${c*6} games per seed · ${c*6*seeds} total games${n<3?' — select at least three strategies':''}`;
+  $('tournament').disabled=!api||n<3||tournamentRunning;
+  $('tournament-count').textContent=`0 / ${c*6*seeds} games`;
+ }
+ function buildStrategySelector(){
+  const host=$('strategy-options');if(!host)return;
+  host.innerHTML='';
+  tournamentStrategies.forEach(strategy=>{
+   const label=document.createElement('label');label.style.display='flex';label.style.alignItems='center';label.style.gap='8px';
+   const input=document.createElement('input');input.type='checkbox';input.id='strategy-'+strategy;input.checked=true;input.addEventListener('change',updateTournamentEstimate);
+   const span=document.createElement('span');span.textContent=strategy;
+   label.append(input,span);host.append(label);
+  });
+  $('strategy-all').addEventListener('click',()=>{tournamentStrategies.forEach(s=>$('strategy-'+s).checked=true);updateTournamentEstimate();});
+  $('strategy-none').addEventListener('click',()=>{tournamentStrategies.forEach(s=>$('strategy-'+s).checked=false);updateTournamentEstimate();});
+  $('tournament-seeds').addEventListener('change',updateTournamentEstimate);
+  updateTournamentEstimate();
+ }
+ buildStrategySelector();
  async function runTournament(){
   if(tournamentRunning)return;tournamentRunning=true;tournamentReport=null;$('tournament').disabled=true;$('tournament-status').textContent='Running matched full-game simulations…';
   try{
    const board=api.getBoard(),B=api.boardEngine,R=api.random,sim=frame.contentWindow.OxfordTournamentBenchmark;
-   const seedPool=[20321202,20321203,20321204],seedCount=Number($('tournament-seeds').value)||3,seeds=seedPool.slice(0,Math.max(1,Math.min(3,seedCount))),schedule=sim.buildSchedule(seeds);
+   const seedPool=[20321202,20321203,20321204],seedCount=Number($('tournament-seeds').value)||3,seeds=seedPool.slice(0,Math.max(1,Math.min(3,seedCount))),selectedStrategies=getSelectedStrategies(),schedule=sim.buildSchedule(seeds,selectedStrategies);
    $('tournament-count').textContent=`0 / ${schedule.length} games`;$('tournament-pct').textContent='0%';$('tournament-fill').style.width='0%';
    const deck=[];board.hazardCards.forEach(c=>{for(let i=0;i<c.count;i++)deck.push({id:c.id,title:c.id,desc:'',effect:c.effect});});
    const createSnapshot=row=>{
@@ -1279,7 +1308,16 @@
    assert(['game-over','turn-limit'].includes(r.status),'Committed policy game failed: '+r.status);
    assert(r.policyDiagnostics&&Object.keys(r.policyDiagnostics).length===2,'Per-player commitment telemetry was not isolated.');
   });
-  test('Tournament schedule covers all 56 three-strategy matchups and six seat orders',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const rows=t.buildSchedule([7]);assert(rows.length===336,'Expected 336 matched games, got '+rows.length);assert(new Set(rows.map(x=>x.strategies.join('|'))).size===336,'Seat permutations are missing or duplicated.');});
+  test('Tournament schedule covers all 56 three-strategy matchups and six seat orders',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const rows=t.buildSchedule([7]);assert(rows.length===336,'Expected 56 trios × six seat orders, got '+rows.length);assert(new Set(rows.map(x=>x.strategies.join('|'))).size===336,'Seat permutations are missing or duplicated.');});
+  test('Tournament strategy selection produces complete reduced matched schedules',()=>{
+   const t=frame.contentWindow.OxfordTournamentBenchmark,chosen=['legacy-easy','legacy-medium','fresher','don'];
+   const rows=t.buildSchedule([7,8],chosen);
+   assert(rows.length===48,'Four strategies over two seeds should produce 2 × 4 trios × 6 seats = 48 games.');
+   assert(rows.every(x=>x.strategies.every(s=>chosen.includes(s))),'An unselected strategy entered the schedule.');
+   assert(new Set(rows.map(x=>x.matchId)).size===8,'A selected trio is missing or duplicated.');
+   let rejected=false;try{t.buildSchedule([7],chosen.slice(0,2));}catch(e){rejected=/at least three/.test(e.message);}
+   assert(rejected,'Tournament accepted fewer than three strategies.');
+  });
   test('Tournament aggregation keeps incomplete games separate from wins',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const a=t.aggregate([{status:'turn-limit',winner:'p1',turns:12,gameRuntimeMs:4,players:[{id:'p1',strategy:'legacy-easy',finished:true,souvenirsCollected:6},{id:'p2',strategy:'don',finished:false,souvenirsCollected:4}]}]);assert(a.strategies['legacy-easy'].wins===1&&a.strategies.don.wins===0&&a.strategies.don.incomplete===1&&a.gameStatuses['turn-limit']===1,'Tournament result classification is incorrect.');});
   test('Tournament schedule creates independent matched seed batches',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,a=t.buildSchedule([7]),b=t.buildSchedule([7,8,9]);assert(a.length===336&&b.length===1008,'Seed batches have the wrong game count.');assert(new Set(b.map(x=>x.seed)).size===3,'Independent seed labels were not retained.');assert(b.filter(x=>x.seed===8).length===336,'Each seed must contain one complete matched schedule.');});
   test('Tournament aggregation reports committed-route switching diagnostics',()=>{
