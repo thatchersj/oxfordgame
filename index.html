@@ -766,11 +766,12 @@
   <script src="engine-state.js"></script>
   <script src="move-simulation.js"></script>
   <script src="turn-simulation.js"></script>
-  <script src="ai-policies.js?v=3.1"></script>
-  <script src="legacy-ai-adapters.js?v=3.1"></script>
-  <script src="game-simulation.js?v=3.1"></script>
+  <script src="ai-policies.js?v=3.2.0"></script>
+  <script src="legacy-ai-adapters.js?v=3.2.0"></script>
+  <script src="game-simulation.js?v=3.2.0"></script>
+  <script src="tournament-benchmark.js?v=3.2.0"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 24.1 — Milestone 3.1 Full Production Decision Adapters";
+    const GAME_BUILD_VERSION = "Engine Audit 25.0 — Milestone 3.2 Matched Full-Game AI Tournament";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -796,7 +797,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m3-1-0';
+            const CACHE = 'oxford-game-m3-2-0';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -3541,7 +3542,7 @@
             state.telemetryHistory=[];
             const actor=state.players[activeIndex]; actor.type=type;
             let value;
-            if(decisionType==='blocker-source') value=pickAIBlockerToRemove(actor, options.sources||[]);
+            if(decisionType==='blocker-source') { const eligible=(options.sources||Array.from(state.blockers)).filter(id=>state.blockers.has(id)); value=pickAIBlockerToRemove(actor, eligible) || eligible[0] || null; }
             else if(decisionType==='blocker-destination') value=pickAIBlockerStation(actor);
             else if(decisionType==='interchange') value=chooseAIInterchangeLine(actor, STATION_MAP.get(actor.stationId));
             else value=chooseAIHazardDecision(actor,decisionType,options||{});
