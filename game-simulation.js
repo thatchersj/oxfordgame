@@ -92,7 +92,17 @@
           policy=library.createPolicy(selected);
         }
       }
-      if(typeof policy==='function') return policy(type,view,opts,snapshot);
+      if(typeof policy==='function') {
+        const clock=()=>typeof performance!=='undefined'&&typeof performance.now==='function'?performance.now():Date.now();
+        const started=clock();
+        try { return policy(type,view,opts,snapshot); }
+        finally {
+          if(typeof config.onDecisionTiming==='function') {
+            const elapsedMs=Math.max(0,clock()-started);
+            config.onDecisionTiming({playerId:acting.id,decisionType:type,elapsedMs});
+          }
+        }
+      }
       return undefined;
     }, max=config.maxTransitions || 250;
     const trace=[];
