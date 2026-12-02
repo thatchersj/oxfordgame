@@ -771,7 +771,7 @@
   <script src="game-simulation.js?v=3.5.3"></script>
   <script src="tournament-benchmark.js?v=3.5.3"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 28.3 — Milestone 3.5.3 Commitment-Aware Route Planning";
+    const GAME_BUILD_VERSION = "Engine Audit 28.4 — Milestone 3.5.3.1 Commitment-Aware Route Planning Test Fixes";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -3427,7 +3427,7 @@
         moveSimulation: Object.freeze({
           simulateMove: (snapshot, move) => window.OxfordMoveSimulation.simulateMove(snapshot, move)
         }),
-        aiPolicies: Object.freeze({ createPolicy: name => window.OxfordAIPolicies.createPolicy(name), createPolicies: () => window.OxfordAIPolicies.createPolicies(), planRoute: (...args) => window.OxfordAIPolicies.planRoute(...args), routePlannerMove: (...args) => window.OxfordAIPolicies.routePlannerMove(...args), routePlanFrom: (...args) => window.OxfordAIPolicies.routePlanFrom(...args), routeCostFrom: (...args) => window.OxfordAIPolicies.routeCostFrom(...args) }),
+        aiPolicies: Object.freeze({ createPolicy: name => window.OxfordAIPolicies.createPolicy(name), createCommittedRoutePolicy: options => window.OxfordAIPolicies.createCommittedRoutePolicy(options), createPolicies: () => window.OxfordAIPolicies.createPolicies(), planRoute: (...args) => window.OxfordAIPolicies.planRoute(...args), routePlannerMove: (...args) => window.OxfordAIPolicies.routePlannerMove(...args), routePlanFrom: (...args) => window.OxfordAIPolicies.routePlanFrom(...args), routeCostFrom: (...args) => window.OxfordAIPolicies.routeCostFrom(...args) }),
         legacyAI: Object.freeze({ createPolicy: name => window.OxfordLegacyAIAdapters.createPolicy(name), createPolicies: () => window.OxfordLegacyAIAdapters.createPolicies(), selectBlockerSource: (...args) => window.OxfordLegacyAIAdapters.selectBlockerSource(...args) }),
         gameSimulation: Object.freeze({
           observation: snapshot => window.OxfordGameSimulation.observation(snapshot),
