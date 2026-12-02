@@ -766,12 +766,12 @@
   <script src="engine-state.js"></script>
   <script src="move-simulation.js"></script>
   <script src="turn-simulation.js"></script>
-  <script src="ai-policies.js?v=3.5.0"></script>
-  <script src="legacy-ai-adapters.js?v=3.5.0"></script>
-  <script src="game-simulation.js?v=3.5.0"></script>
-  <script src="tournament-benchmark.js?v=3.5.0"></script>
+  <script src="ai-policies.js?v=3.5.1"></script>
+  <script src="legacy-ai-adapters.js?v=3.5.1"></script>
+  <script src="game-simulation.js?v=3.5.1"></script>
+  <script src="tournament-benchmark.js?v=3.5.1"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 28.0 — Milestone 3.5 Alternative AI Framework and Route Planner";
+    const GAME_BUILD_VERSION = "Engine Audit 28.1 — Milestone 3.5.1 Route Planner API Export Fix";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -797,7 +797,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m3-5-0';
+            const CACHE = 'oxford-game-m3-5-1';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -3427,7 +3427,7 @@
         moveSimulation: Object.freeze({
           simulateMove: (snapshot, move) => window.OxfordMoveSimulation.simulateMove(snapshot, move)
         }),
-        aiPolicies: Object.freeze({ createPolicy: name => window.OxfordAIPolicies.createPolicy(name), createPolicies: () => window.OxfordAIPolicies.createPolicies() }),
+        aiPolicies: Object.freeze({ createPolicy: name => window.OxfordAIPolicies.createPolicy(name), createPolicies: () => window.OxfordAIPolicies.createPolicies(), planRoute: (...args) => window.OxfordAIPolicies.planRoute(...args), routePlannerMove: (...args) => window.OxfordAIPolicies.routePlannerMove(...args) }),
         legacyAI: Object.freeze({ createPolicy: name => window.OxfordLegacyAIAdapters.createPolicy(name), createPolicies: () => window.OxfordLegacyAIAdapters.createPolicies(), selectBlockerSource: (...args) => window.OxfordLegacyAIAdapters.selectBlockerSource(...args) }),
         gameSimulation: Object.freeze({
           observation: snapshot => window.OxfordGameSimulation.observation(snapshot),
