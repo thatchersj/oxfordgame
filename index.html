@@ -766,11 +766,11 @@
   <script src="engine-state.js"></script>
   <script src="move-simulation.js"></script>
   <script src="turn-simulation.js"></script>
-  <script src="ai-policies.js?v=3.0.2"></script>
-  <script src="legacy-ai-adapters.js?v=3.0.2"></script>
-  <script src="game-simulation.js?v=3.0.2"></script>
+  <script src="ai-policies.js?v=3.1"></script>
+  <script src="legacy-ai-adapters.js?v=3.1"></script>
+  <script src="game-simulation.js?v=3.1"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 23.2 — Milestone 3.0.2 Engine-State Validation Export Fix";
+    const GAME_BUILD_VERSION = "Engine Audit 24.1 — Milestone 3.1 Full Production Decision Adapters";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -796,7 +796,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m3-0-2';
+            const CACHE = 'oxford-game-m3-1-0';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -1316,21 +1316,17 @@
     }
 
     function pickAIDirectionForHuman(botPlayer, humanPlayer) {
-      const humanTargets = new Set(playerObjectives(humanPlayer));
+      // A friendly bot must not inspect the human's hidden Souvenir destinations.
+      // It uses only public position/network information when directing them.
       const candidates = STATIONS.filter(s => s.type !== 'square' && s.id !== humanPlayer.stationId);
       if (!candidates.length) return 'hinksey_pool';
-
       if (botPlayer.type === 'easy') {
         const shuffled = shuffle(candidates, 'ai');
         return shuffled[0].id;
       }
-
-      let best = candidates[0].id;
-      let bestScore = -Infinity;
+      let best = candidates[0].id, bestScore = -Infinity;
       candidates.forEach(st => {
-        const minTargetDist = Math.min(...Array.from(humanTargets).map(t => blockerAwareDist(st.id, t, null, state.blockers)));
-        let score = minTargetDist;
-        if (humanTargets.has(st.id)) score -= 40;
+        let score = graphDist(st.id, humanPlayer.stationId);
         if (st.id === 'sheldonian') score -= 25;
         if (state.blockers.has(st.id)) score -= 8;
         if (botPlayer.type === 'medium') score += (randomFloat('ai') - 0.5) * 4;
@@ -1361,8 +1357,7 @@
         case 'GOTO_ANYWHERE': {
           if (isBot) {
             // Bots choose a useful objective station; human players may choose any station.
-            const targets = playerObjectives(p);
-            const dest = [...targets].sort((a, b) => graphDist(a, 'sheldonian') - graphDist(b, 'sheldonian'))[0];
+            const dest = chooseAIHazardDecision(p, 'graduate-destination', {});
             const stName = STATION_MAP.get(dest).name;
             const msg = `${escapeHTML(p.name)} drew <strong>Oxford Graduate</strong> and chose to travel directly to <strong>${escapeHTML(stName)}</strong>.`;
             teleportPlayer(p, dest, msg);
@@ -1382,13 +1377,9 @@
             setCameraMode('full'); renderMap(); syncHUD();
             break;
           }
-          const branches = ['gds_jericho', 'gds_south', 'gds_east'];
-          const t = playerObjectives(p)[0];
-          branches.sort((a, b) => blockerAwareDist(a, t, null, state.blockers) - blockerAwareDist(b, t, null, state.blockers));
-          const branch = branches[0];
-          const friend = state.players.filter(o => o.id !== p.id).sort((a, b) =>
-            graphDist(a.stationId, p.stationId) - graphDist(b.stationId, p.stationId)
-          )[0] || null;
+          const branch = chooseAIHazardDecision(p, 'gds-branch', {});
+          const friendId = chooseAIHazardDecision(p, 'gds-friend', {});
+          const friend = state.players.find(o => o.id === friendId) || null;
           const stName = STATION_MAP.get(branch).name;
           const msg = `${escapeHTML(p.name)}${friend ? ` & ${escapeHTML(friend.name)}` : ''} went for ice-cream at <strong>${escapeHTML(stName)}</strong>.`;
           const entries = [{ player: p, stationId: branch, actionLogMsg: msg }];
@@ -1408,16 +1399,12 @@
             // The bot chooses whom to ask; no human-facing friend-selection
             // control is shown. If it asks a human, that player still chooses
             // the destination, which is the actual interactive part of the card.
-            const friend = [...others].sort((a, b) =>
-              graphDist(a.stationId, p.stationId) - graphDist(b.stationId, p.stationId)
-            )[0];
+            const friendId = chooseAIHazardDecision(p, 'direct-friend', {});
+            const friend = others.find(o => o.id === friendId) || others[0];
             if (friend.type === 'human') {
               openDirectPlayerModal(friend, p, false);
             } else {
-              const t = playerObjectives(p)[0];
-              const cands = STATIONS.filter(s => s.type !== 'square');
-              cands.sort((a, b) => graphDist(b.id, t) - graphDist(a.id, t));
-              const destId = cands[0].id;
+              const destId = chooseAIHazardDecision(friend, 'direct-destination', {});
               const stName = STATION_MAP.get(destId).name;
               const msg = `${escapeHTML(p.name)} asked <strong>${escapeHTML(friend.name)}</strong> and was directed to <strong>${escapeHTML(stName)}</strong>.`;
               teleportPlayer(p, destId, msg);
@@ -1456,10 +1443,7 @@
           } else {
             let destination = result.stations[0];
             if (isBot && result.stations.length > 1) {
-              const targets = playerObjectives(p);
-              destination = [...result.stations].sort((a, b) =>
-                Math.min(...targets.map(t => graphDist(a, t))) - Math.min(...targets.map(t => graphDist(b, t)))
-              )[0];
+              destination = chooseAIHazardDecision(p, 'furthest-destination', { stations: result.stations });
             }
             const stName = STATION_MAP.get(destination).name;
             const msg = isBot ? `${escapeHTML(p.name)} forgot their notes and rushed back along ${escapeHTML(LINES[travelLine]?.name || travelLine)} to <strong>${escapeHTML(stName)}</strong>.` : null;
@@ -2348,19 +2332,17 @@
       document.getElementById('modal-hazard').classList.remove('hidden');
     }
 
-    function botDecideInterchangeSwitch(p, st, stampedCard) {
+    function chooseAIInterchangeLine(p, st) {
       const targets = playerObjectives(p);
       const { pathObstructed, hazardUtility } = analyzeBlockerObstruction(p);
       let bestLine = p.currentLine;
       let bestD = Math.min(...targets.map(t => blockerAwareDist(p.stationId, t, p.currentLine, state.blockers)));
-
       st.lines.forEach(lid => {
         if (lid === p.currentLine) return;
         const d = Math.min(...targets.map(t => blockerAwareDist(p.stationId, t, lid, state.blockers)));
         const effectiveThreshold = pathObstructed ? (0.4 - hazardUtility * 2.0) : 2.1;
         if (d + effectiveThreshold < bestD) { bestD = d; bestLine = lid; }
       });
-
       if (bestLine === p.currentLine && pathObstructed && p.type !== 'easy') {
         const altLines = Array.from(st.lines).filter(lid => lid !== p.currentLine);
         if (altLines.length > 0 && randomFloat('ai') < (0.45 + hazardUtility * 0.45)) {
@@ -2372,8 +2354,28 @@
           bestLine = altLines[0];
         }
       }
+      return bestLine;
+    }
+    function botDecideInterchangeSwitch(p, st, stampedCard) {
+      window.confirmLineSwitch(chooseAIInterchangeLine(p, st));
+    }
 
-      window.confirmLineSwitch(bestLine);
+    // Shared production selectors for the non-movement decisions. These are
+    // called by the live game and by the isolated simulation adapter.
+    function chooseAIHazardDecision(p, decisionType, options) {
+      const targets = playerObjectives(p);
+      if (decisionType === 'graduate-destination') return [...targets].sort((a,b)=>graphDist(a,'sheldonian')-graphDist(b,'sheldonian'))[0] || 'sheldonian';
+      if (decisionType === 'gds-branch') {
+        const branches=['gds_jericho','gds_south','gds_east'], target=targets[0] || 'sheldonian';
+        return branches.sort((a,b)=>blockerAwareDist(a,target,null,state.blockers)-blockerAwareDist(b,target,null,state.blockers))[0];
+      }
+      if (decisionType === 'gds-friend' || decisionType === 'direct-friend') return state.players.filter(o=>o.id!==p.id).sort((a,b)=>graphDist(a.stationId,p.stationId)-graphDist(b.stationId,p.stationId))[0]?.id;
+      if (decisionType === 'direct-destination') {
+        const target=targets[0] || 'sheldonian';
+        return STATIONS.filter(st=>st.type!=='square').sort((a,b)=>graphDist(b.id,target)-graphDist(a.id,target))[0]?.id;
+      }
+      if (decisionType === 'furthest-destination') return [...(options.stations||[])].sort((a,b)=>Math.min(...targets.map(t=>graphDist(a,t)))-Math.min(...targets.map(t=>graphDist(b,t))))[0];
+      return undefined;
     }
 
     // Shared production decision function. The test-only interface calls this
@@ -3521,6 +3523,30 @@
             return { move: { ...result.bestOpt, path: [...(result.bestOpt.path || [])] }, score: result.bestScore,
               random: state.randomSources.snapshot(), policyName: `legacy-${type}` };
           } finally { keys.forEach(key => { state[key] = saved[key]; }); }
+        },
+        evaluateProductionAIDecisionFromSnapshot: (snapshot, decisionType, options, type, playerId) => {
+          window.OxfordEngineState.validate(snapshot);
+          const f=snapshot.fields, activeIndex=f.players.findIndex(pl=>pl.id===playerId);
+          if(activeIndex<0) throw new Error('Production AI player is absent from the snapshot.');
+          const keys=['players','currentIdx','blockers','hazardDeck','hazardDiscard','randomSources','telemetryHistory','blockerForbiddenStationId'];
+          const saved=Object.fromEntries(keys.map(key=>[key,state[key]]));
+          try {
+            state.players=window.OxfordEngineState.cloneValue(f.players);
+            state.currentIdx=activeIndex;
+            state.blockers=new Set(f.blockers||[]);
+            state.blockerForbiddenStationId=f.blockerForbiddenStationId||null;
+            state.hazardDeck=window.OxfordEngineState.cloneValue(f.hazardDeck||[]);
+            state.hazardDiscard=window.OxfordEngineState.cloneValue(f.hazardDiscard||[]);
+            state.randomSources=window.OxfordRandom.createStreams(snapshot.random);
+            state.telemetryHistory=[];
+            const actor=state.players[activeIndex]; actor.type=type;
+            let value;
+            if(decisionType==='blocker-source') value=pickAIBlockerToRemove(actor, options.sources||[]);
+            else if(decisionType==='blocker-destination') value=pickAIBlockerStation(actor);
+            else if(decisionType==='interchange') value=chooseAIInterchangeLine(actor, STATION_MAP.get(actor.stationId));
+            else value=chooseAIHazardDecision(actor,decisionType,options||{});
+            return {value,random:state.randomSources.snapshot(),policyName:'legacy-production-'+decisionType};
+          } finally { keys.forEach(key=>{state[key]=saved[key];}); }
         },
         chooseAIBlockerStationForTest: (playerIndex, seed = 12345) => {
           const p=state.players[playerIndex]; if(!p) throw new Error('AI player not found.');

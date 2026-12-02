@@ -9,11 +9,11 @@
 <body><main class="wrap">
 <h1>The Oxford Game — Automated Test Runner</h1>
 <div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules and turn flow. AI diagnostics run independently in a separate game instance. It does not start or alter a normal game.</div>
-<div class="toolbar"><button id="run">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
+<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-failed" class="secondary" disabled>Export failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
 <div id="status">Loading the game’s test interface…</div><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.0.1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="index.html?test=1&build=3.0.1"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.1"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -27,11 +27,11 @@
 
  frame.addEventListener('load',()=>{
    try { api=frame.contentWindow.OxfordGameTest; if(!api)throw new Error('Test interface not found. Check that index.html is the paired game build.');
-     $('status').textContent=`Game test interface ready (${api.version}).`; defineTests(); $('run').disabled=false; $('rerun').disabled=false; if(new URLSearchParams(location.search).get('run')==='1') run();
+     $('status').textContent=`Game test interface ready (${api.version}).`; defineTests(); $('run').disabled=false; $('run-all').disabled=false; $('rerun').disabled=false; $('diagnostics').disabled=false; if(new URLSearchParams(location.search).get('run')==='1') run();
    } catch(e){$('status').textContent='Could not connect to the game: '+e.message;}
  });
- $('run').disabled=true; $('rerun').disabled=true; $('diagnostics').disabled=true;
- diagFrame.addEventListener('load',()=>{try{diagApi=diagFrame.contentWindow.OxfordGameTest;if(!diagApi)throw new Error('Diagnostics test interface not found.');$('diagnostics').disabled=false;$('diag-status').textContent='Ready to start';if(diagnosticsRequested)startDiagnostics();}catch(e){$('diag-status').textContent='Unavailable: '+e.message;}});
+ $('run').disabled=true; $('run-all').disabled=true; $('rerun').disabled=true; $('diagnostics').disabled=true;
+ diagFrame.addEventListener('load',()=>{if(!diagFrame.dataset.requestedLoad)return;try{diagApi=diagFrame.contentWindow.OxfordGameTest;if(!diagApi)throw new Error('Diagnostics test interface not found.');$('diag-status').textContent='Ready to start';if(diagnosticsRequested)startDiagnostics();}catch(e){$('diag-status').textContent='Unavailable: '+e.message;}});
 
  $('copy').addEventListener('click', async()=>{
    const pass=lastResults.filter(r=>r.pass).length, fail=lastResults.filter(r=>!r.pass).length;
@@ -54,6 +54,13 @@
      }
      $('status').textContent='Test report copied. Paste it into your ChatGPT conversation.';
    } catch(e) { $('status').textContent='Could not copy automatically: '+e.message+' — select and copy the results manually.'; }
+ });
+ $('download-failed').addEventListener('click',()=>{
+   const failures=lastResults.filter(r=>!r.pass);
+   if(!failures.length){$('status').textContent='There are no failed tests to export.';return;}
+   const report={suite:'The Oxford Game — failed regression tests only',gameBuild:api?.version||'unknown',createdAt:new Date().toISOString(),browser:navigator.userAgent,totalFailed:failures.length,failures:failures.map(r=>({test:r.test.name,error:r.message||'No error detail supplied'}))};
+   const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+   a.href=url;a.download='oxford-game-failed-tests-only.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
  });
  $('download-ai').addEventListener('click',()=>{
    if(!diagnosticsReport){$('diag-status').textContent='Pending — the full report is not ready yet.';return;}
@@ -968,15 +975,15 @@
    assert(resumed.status==='turn-complete','Resumed turn did not complete: '+resumed.status+'.');
   });
   test('Policy runner resolves blocker relocation through the production legality checks',()=>{
-   configure({phase:'MOVE_BLOCKER',blockers:['carfax'],blockerMovesLeft:1,blockerSequence:{id:1,actorId:0,source:'MOVE_ONE_BLOCKER',remaining:1,pendingBlockers:['carfax'],reopened:false,movedPairs:[]}});
-   const result=api.gameSimulation.runTurn(api.engineState.capture());
+   configure({phase:'MOVE_BLOCKER',players:[{id:0,type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]}],blockers:['carfax'],blockerMovesLeft:1,blockerSequence:{id:1,actorId:0,source:'MOVE_ONE_BLOCKER',remaining:1,pendingBlockers:['carfax'],reopened:false,movedPairs:[]}});
+   const result=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-easy'});
    assert(result.status==='turn-complete','Blocker continuation did not complete.');
    assert(!result.snapshot.fields.blockers.has('carfax'),'Original blocker was not relocated.');
   });
   test('Policy runner resolves a choice-based Graduate Hazard without inventing a game rule',()=>{
-   configure({phase:'HAZARD_RESOLUTION',pendingHazard:{id:'g',title:'Graduate',effect:'GOTO_ANYWHERE'}});
-   const result=api.gameSimulation.runTurn(api.engineState.capture(),{policy:(type,view,opts)=>type==='graduate-destination'?'bodleian':undefined});
-   assert(result.status==='turn-complete'&&result.snapshot.fields.players[0].stationId==='bodleian','Graduate destination policy was not applied.');
+   configure({phase:'HAZARD_RESOLUTION',players:[{id:0,type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],pendingHazard:{id:'g',title:'Graduate',effect:'GOTO_ANYWHERE'}});
+   const result=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-easy'});
+   assert(result.status==='turn-complete'&&result.snapshot.fields.players[0].stationId==='bodleian','Production Graduate destination selector was not applied.');
   });
   test('Problem Sheet destination policy observes the directing friend, not the target player',()=>{
    configure({phase:'HAZARD_CHOICE',players:[{id:'target',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'friend',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],pendingHazard:{id:'p',title:'Problem Sheet',effect:'DIRECT_ANYWHERE'}});
@@ -1066,6 +1073,58 @@
    configure({seed:4404,phase:'ROLL_DIE',players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'medium',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
    const r=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-easy'});assert(r.status==='turn-complete','Production Easy adapter failed: '+r.status);
   });
+  test('Production adapters cover blocker, interchange and Hazard decision classes',()=>{
+   const board=api.getBoard(), interchange=board.stations.find(st=>st.lines.length>1);
+   assert(interchange,'Board must contain an interchange for this adapter test.');
+   configure({seed:4410,phase:'SELECT_INTERCHANGE',players:[
+    {id:'a',type:'hard',stationId:interchange.id,currentLine:interchange.lines[0],souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}]},
+    {id:'b',type:'medium',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'rad_cam',visited:false}]}
+   ],blockers:['st_aldates']});
+   const snap=api.engineState.capture(), policy=api.legacyAI.createPolicy('hard'), obs=api.gameSimulation.observation(snap);
+   const decide=(kind,opts)=>policy(kind,obs,opts,snap);
+   const cases=[
+    ['blocker-source',{sources:['st_aldates']}],
+    ['blocker-destination',{from:'st_aldates',destinations:board.stations.map(st=>st.id)}],
+    ['interchange',{lines:interchange.lines}],
+    ['graduate-destination',{stations:board.stations.map(st=>st.id)}],
+    ['gds-branch',{branches:['gds_jericho','gds_south','gds_east']}],
+    ['gds-friend',{players:['b']}],
+    ['direct-friend',{players:['b']}],
+    ['direct-destination',{stations:board.stations.map(st=>st.id)}],
+    ['furthest-destination',{stations:['blackwells','bodleian']}]
+   ];
+   for(const [kind,opts] of cases){const result=decide(kind,opts);assert(result&&result.__oxfordDecision===true,`Missing production adapter for ${kind}.`);assert(result.value!==undefined&&result.value!==null,`Production ${kind} selector returned no decision.`);}
+   assert(api.engineState.serialize(snap)===api.engineState.serialize(api.engineState.capture()),'Decision adapters changed the live game state.');
+  });
+  test('Simulator uses production interchange and G&D Hazard selectors end-to-end',()=>{
+   const interchange=api.getBoard().stations.find(st=>st.lines.length>1);
+   configure({phase:'SELECT_INTERCHANGE',seed:4413,players:[{id:'a',type:'medium',stationId:interchange.id,currentLine:interchange.lines[0],souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],hazardDeck:Array.from({length:70},(_,i)=>({id:'safe'+i,title:'Test',effect:'MISS_TURN'}))});
+   const lineResult=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-medium'});
+   assert(lineResult.status==='turn-complete','Production interchange selector did not complete the turn: '+lineResult.status);
+   configure({phase:'HAZARD_RESOLUTION',seed:4414,players:[{id:'a',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],pendingHazard:{id:'gds',title:'G&D',effect:'GOTO_GDS_FRIEND'}});
+   const gdsResult=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-hard'});
+   assert(gdsResult.status==='turn-complete','Production G&D branch/friend selectors did not complete the turn: '+gdsResult.status);
+   assert(gdsResult.snapshot.fields.players.every(pl=>pl.stationId==='gds_jericho'||pl.stationId==='gds_south'||pl.stationId==='gds_east'),'G&D selection did not teleport both players to the chosen branch.');
+  });
+  test('Simulator uses the directing bot’s production Hazard destination selector',()=>{
+   configure({phase:'HAZARD_RESOLUTION',seed:4415,players:[{id:'target',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'friend',type:'medium',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],pendingHazard:{id:'ps',title:'Problem Sheet',effect:'DIRECT_ANYWHERE'}});
+   const result=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-hard'});
+   assert(result.status==='turn-complete','Production Problem Sheet selectors did not complete the turn: '+result.status);
+   assert(result.snapshot.fields.directSelection===null,'Problem Sheet selection was not cleared.');
+  });
+  test('Friendly AI direction choices do not inspect a human player’s hidden Souvenirs',()=>{
+   const choose=target=>{configure({seed:4412,players:[{id:'bot',type:'hard',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'human',type:'human',stationId:'westgate',currentLine:'blue',souvenirs:[{stationId:target,visited:false}]}]});return api.chooseAIDirectionForHumanForTest(0,1,12345);};
+   const first=choose('bodleian'),second=choose('mansfield');
+   assert(first===second,'Changing only the human’s hidden Souvenir destination changed the friendly AI decision.');
+  });
+  test('Production decision adapters preserve snapshot and isolate their random streams',()=>{
+   configure({seed:4411,phase:'MOVE_BLOCKER',players:[{id:'a',type:'medium',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'hard',stationId:'westgate',currentLine:'blue',souvenirs:[{stationId:'bodleian',visited:false}]}],blockers:['st_aldates']});
+   const snap=api.engineState.capture(),before=api.engineState.serialize(snap),policy=api.legacyAI.createPolicy('medium'),obs=api.gameSimulation.observation(snap);
+   const a=policy('blocker-destination',obs,{from:'st_aldates',destinations:api.getBoard().stations.map(st=>st.id)},snap);
+   const b=policy('blocker-destination',obs,{from:'st_aldates',destinations:api.getBoard().stations.map(st=>st.id)},snap);
+   assert(a.value===b.value,'Identical production decisions should be deterministic for the same snapshot and seed.');
+   assert(api.engineState.serialize(snap)===before,'Decision adapter mutated its input snapshot.');
+  });
   test('Unknown legacy AI tiers are rejected explicitly',()=>{
    let threw=false;try{api.legacyAI.createPolicy('super-hard');}catch(e){threw=/Unknown legacy Oxford AI tier/.test(e.message);}assert(threw,'Unknown production tier was accepted.');
   });
@@ -1074,7 +1133,7 @@
  }
 
  async function run(which=null){
-  if(!api)return; $('run').disabled=true;$('rerun').disabled=true;$('status').textContent='Running tests…';
+  if(!api)return; $('run').disabled=true;$('run-all').disabled=true;$('rerun').disabled=true;$('status').textContent='Running tests…';
   $('results').innerHTML=''; const selected=which?lastResults.filter(r=>!r.pass).map(r=>r.test):tests;
   const results=[];
   for(const t of selected){let result={test:t,pass:false,message:''};try{const value=t.fn();if(value&&typeof value.then==='function'){const resolved=await value;if(typeof resolved==='string')result.message=resolved;}else if(typeof value==='string')result.message=value;result.pass=true;}catch(e){result.message=e?.message||String(e);}results.push(result);}
@@ -1083,9 +1142,9 @@
   const pass=lastResults.filter(r=>r.pass).length,fail=lastResults.filter(r=>!r.pass).length;
   $('total').textContent=`${lastResults.length} tests`;$('passed').textContent=`${pass} passed`;$('failed').textContent=`${fail} failed`;
   $('status').textContent=fail?`${fail} test(s) failed. Details are listed below.`:`All ${pass} tests passed.`;
-  $('run').disabled=false;$('rerun').disabled=false;
+  $('run').disabled=false;$('run-all').disabled=false;$('rerun').disabled=false;$('download-failed').disabled=fail===0;
  }
- $('run').addEventListener('click',()=>{startDiagnostics();run();});$('rerun').addEventListener('click',()=>run('failed'));$('diagnostics').addEventListener('click',startDiagnostics);
+ $('run').addEventListener('click',()=>run());$('run-all').addEventListener('click',()=>{startDiagnostics();run();});$('rerun').addEventListener('click',()=>run('failed'));$('diagnostics').addEventListener('click',startDiagnostics);
  function updateGameProgress(p){
   const pct=Math.round((p.completed/p.total)*100);
   $('game-progress-fill').style.width=`${pct}%`;
@@ -1097,7 +1156,7 @@
  async function startDiagnostics(){
   if(diagnosticsRunning)return;
   diagnosticsRequested=true;
-  if(!diagApi){$('diag-status').textContent='Pending — waiting for the separate diagnostics game instance to load.';return;}
+  if(!diagApi){$('diag-status').textContent='Pending — loading the separate diagnostics game instance.';if(!diagFrame.dataset.requestedLoad){diagFrame.dataset.requestedLoad='1';diagFrame.src=diagFrame.dataset.src;}return;}
   diagnosticsRunning=true;diagnosticsReport=null;$('download-ai').disabled=true;$('diagnostics').disabled=true;$('game-progress-fill').style.width='0%';$('game-progress-track').setAttribute('aria-valuenow','0');$('game-progress-count').textContent='0 / 360 games';$('game-progress-percent').textContent='0%';$('game-progress-detail').textContent='Preparing controlled comparisons…';
   $('diag-status').textContent='Pending — diagnostics are running in the background…';$('diag-detail').textContent='The regression test runner is independent and can finish or report failures while this continues.';
   // Yield to the browser so the Pending state is painted before the simulations begin.
@@ -1201,6 +1260,6 @@
   }catch(e){$('diag-status').textContent='Failed — diagnostics did not complete.';$('diag-detail').textContent=e?.message||String(e);$('game-progress-detail').textContent='Stopped before completion. Check the error above; completed-game count is retained.';}
   finally{diagnosticsRunning=false;$('diagnostics').disabled=false;}
  }
- $('clear').addEventListener('click',()=>{lastResults=[];$('results').innerHTML='';$('total').textContent='0 tests';$('passed').textContent='0 passed';$('failed').textContent='0 failed';$('status').textContent='Results cleared.';});
+ $('clear').addEventListener('click',()=>{lastResults=[];$('results').innerHTML='';$('total').textContent='0 tests';$('passed').textContent='0 passed';$('failed').textContent='0 failed';$('download-failed').disabled=true;$('status').textContent='Results cleared.';});
 })();
 </script></body></html>
