@@ -9,33 +9,36 @@
 <body><main class="wrap">
 <h1>The Oxford Game — Automated Test Runner</h1>
 <div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules and turn flow. AI diagnostics run independently in a separate game instance. It does not start or alter a normal game.</div>
-<div class="toolbar"><button id="run">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
+<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-failed" class="secondary" disabled>Export failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
 <div id="status">Loading the game’s test interface…</div><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
-<p class="foot">Keep this file beside <b>index.html</b>. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="index.html?test=1"></iframe>
+<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.1"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
  let api=null, diagApi=null, tests=[], lastResults=[], diagnosticsReport=null, diagnosticsRunning=false, diagnosticsRequested=false;
  const assert=(condition,message)=>{if(!condition)throw new Error(message)};
+ // The game runs in a same-origin iframe: its Set objects belong to a different JS realm.
+ // Use the intrinsic brand rather than parent-realm instanceof.
+ const isSet=value=>Object.prototype.toString.call(value)==='[object Set]' && typeof value?.has==='function' && typeof value?.add==='function';
  const test=(name,fn)=>tests.push({name,fn});
  const configure=(extra={})=>api.configure({players:[{name:'Test Human',type:'human',stationId:'sheldonian',souvenirs:[]}],...extra});
 
  frame.addEventListener('load',()=>{
    try { api=frame.contentWindow.OxfordGameTest; if(!api)throw new Error('Test interface not found. Check that index.html is the paired game build.');
-     $('status').textContent=`Game test interface ready (${api.version}).`; defineTests(); $('run').disabled=false; $('rerun').disabled=false; if(new URLSearchParams(location.search).get('run')==='1') run();
+     $('status').textContent=`Game test interface ready (${api.version}).`; defineTests(); $('run').disabled=false; $('run-all').disabled=false; $('rerun').disabled=false; $('diagnostics').disabled=false; if(new URLSearchParams(location.search).get('run')==='1') run();
    } catch(e){$('status').textContent='Could not connect to the game: '+e.message;}
  });
- $('run').disabled=true; $('rerun').disabled=true; $('diagnostics').disabled=true;
- diagFrame.addEventListener('load',()=>{try{diagApi=diagFrame.contentWindow.OxfordGameTest;if(!diagApi)throw new Error('Diagnostics test interface not found.');$('diagnostics').disabled=false;$('diag-status').textContent='Ready to start';if(diagnosticsRequested)startDiagnostics();}catch(e){$('diag-status').textContent='Unavailable: '+e.message;}});
+ $('run').disabled=true; $('run-all').disabled=true; $('rerun').disabled=true; $('diagnostics').disabled=true;
+ diagFrame.addEventListener('load',()=>{if(!diagFrame.dataset.requestedLoad)return;try{diagApi=diagFrame.contentWindow.OxfordGameTest;if(!diagApi)throw new Error('Diagnostics test interface not found.');$('diag-status').textContent='Ready to start';if(diagnosticsRequested)startDiagnostics();}catch(e){$('diag-status').textContent='Unavailable: '+e.message;}});
 
  $('copy').addEventListener('click', async()=>{
    const pass=lastResults.filter(r=>r.pass).length, fail=lastResults.filter(r=>!r.pass).length;
    const report=[
      'THE OXFORD GAME — TEST REPORT',
      `Game build: ${api?.version||'unknown'}`,
-     'Test suite: Phase 12 regression tests (AI diagnostics are separate)',
+     'Test suite: Engine, movement, turn-continuation, Hazard-choice and teleport regression tests (AI diagnostics are separate)',
      `Timestamp: ${new Date().toISOString()}`,
      `Browser: ${navigator.userAgent}`,
      `Results: ${lastResults.length} tests; ${pass} passed; ${fail} failed`,
@@ -52,6 +55,13 @@
      $('status').textContent='Test report copied. Paste it into your ChatGPT conversation.';
    } catch(e) { $('status').textContent='Could not copy automatically: '+e.message+' — select and copy the results manually.'; }
  });
+ $('download-failed').addEventListener('click',()=>{
+   const failures=lastResults.filter(r=>!r.pass);
+   if(!failures.length){$('status').textContent='There are no failed tests to export.';return;}
+   const report={suite:'The Oxford Game — failed regression tests only',gameBuild:api?.version||'unknown',createdAt:new Date().toISOString(),browser:navigator.userAgent,totalFailed:failures.length,failures:failures.map(r=>({test:r.test.name,error:r.message||'No error detail supplied'}))};
+   const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+   a.href=url;a.download='oxford-game-failed-tests-only.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+ });
  $('download-ai').addEventListener('click',()=>{
    if(!diagnosticsReport){$('diag-status').textContent='Pending — the full report is not ready yet.';return;}
    const blob=new Blob([JSON.stringify(diagnosticsReport,null,2)],{type:'application/json'});
@@ -59,6 +69,123 @@
  });
  function defineTests(){
   const board=api.getBoard();
+  const engine=api.boardEngine;
+  const stationMap=new Map(board.stations.map(s=>[s.id,s]));
+  const adjacency={};
+  for(const line of board.lines){
+    adjacency[line]=new Map();
+    for(const branch of board.routes[line]){
+      for(let i=0;i<branch.length;i++){
+        const u=branch[i];
+        if(!adjacency[line].has(u))adjacency[line].set(u,new Set());
+        if(i>0){const v=branch[i-1];adjacency[line].get(u).add(v);if(!adjacency[line].has(v))adjacency[line].set(v,new Set());adjacency[line].get(v).add(u);}
+      }
+    }
+  }
+  // Frozen reference implementations transcribed from the pre-extraction game.
+  function referenceMoves(stationId,currentLine,maxSteps,canReopen,blockers){
+    const st=stationMap.get(stationId);if(!st)return[];
+    const candidateLines=currentLine?[currentLine]:st.lines;
+    const best=new Map();
+    candidateLines.forEach(lineId=>{
+      const adj=adjacency[lineId];if(!adj||!adj.has(stationId))return;
+      best.set(`${stationId}|${lineId}`,{stationId,lineId,steps:0,path:[stationId],reopenedBlockers:[]});
+      const queue=[{curr:stationId,prev:null,steps:0,path:[stationId],reopenedBlockers:[]}];
+      while(queue.length){
+        const node=queue.shift();
+        if(node.steps>0){const key=`${node.curr}|${lineId}`;if(!best.has(key)||node.steps<best.get(key).steps)best.set(key,{stationId:node.curr,lineId,steps:node.steps,path:node.path,reopenedBlockers:node.reopenedBlockers});}
+        if(node.steps>=maxSteps)continue;
+        const nbrs=Array.from(adj.get(node.curr)||[]);
+        let nextNodes=nbrs.filter(n=>n!==node.prev);if(!nextNodes.length&&node.prev)nextNodes=[node.prev];
+        for(const nxt of nextNodes){
+          const blocked=blockers.has(nxt);if(blocked&&!canReopen)continue;
+          const reopened=blocked&&!node.reopenedBlockers.includes(nxt)?[...node.reopenedBlockers,nxt]:node.reopenedBlockers;
+          queue.push({curr:nxt,prev:node.curr,steps:node.steps+1,path:[...node.path,nxt],reopenedBlockers:reopened});
+        }
+      }
+    });
+    return Array.from(best.values());
+  }
+  function referenceBlockerDistance(fromId,toId,lineId,blockers){
+    const SWITCH=3.5,DETOUR=9;
+    if(!blockers.size)return engine.graphDist(fromId,toId,lineId);
+    if(fromId===toId)return blockers.has(toId)?DETOUR:0;
+    const src=stationMap.get(fromId);if(!src)return 22;
+    const startLines=lineId?[lineId]:src.lines,dist=new Map(),pq=[];
+    startLines.forEach(l=>{const k=`${fromId}@${l}`;dist.set(k,0);pq.push({k,c:0});});
+    let result,found=false;
+    while(pq.length){
+      pq.sort((a,b)=>a.c-b.c);const {k,c}=pq.shift();if(c>(dist.get(k)??Infinity))continue;
+      const [sid,lid]=k.split('@');if(sid===toId){result=c;found=true;break;}
+      (adjacency[lid]?.get(sid)||new Set()).forEach(nid=>{const cost=1+(blockers.has(nid)?DETOUR:0),nk=`${nid}@${lid}`;if(c+cost<(dist.get(nk)??Infinity)){dist.set(nk,c+cost);pq.push({k:nk,c:c+cost});}});
+      const so=stationMap.get(sid);if(so&&so.lines.length>1)so.lines.forEach(ol=>{if(ol!==lid){const nk=`${sid}@${ol}`;if(c+SWITCH<(dist.get(nk)??Infinity)){dist.set(nk,c+SWITCH);pq.push({k:nk,c:c+SWITCH});}}});
+    }
+    return found?result:engine.graphDist(fromId,toId,lineId)+DETOUR;
+  }
+  test('Extracted movement matches the original across generated board scenarios',()=>{
+   let cases=0;
+   for(let i=0;i<board.stations.length;i+=3){
+    const origin=board.stations[i];
+    for(const line of origin.lines){
+     for(let steps=0;steps<=6;steps++){
+      const blockers=new Set();
+      for(let j=(i+steps*7)%board.stations.length;j<board.stations.length;j+=31)if(board.stations[j].id!=='sheldonian')blockers.add(board.stations[j].id);
+      for(const reopen of [false,true]){
+       const expected=referenceMoves(origin.id,line,steps,reopen,blockers);
+       const actual=engine.computeReachableMoves(origin.id,line,steps,reopen,[...blockers]);
+       assert(JSON.stringify(actual)===JSON.stringify(expected),`Movement mismatch at ${origin.id}, ${line}, roll ${steps}, reopen ${reopen}.`);
+       cases++;
+      }
+     }
+    }
+    const expected=referenceMoves(origin.id,null,6,true,new Set());
+    const actual=engine.computeReachableMoves(origin.id,null,6,true,[]);
+    assert(JSON.stringify(actual)===JSON.stringify(expected),`Uncommitted movement mismatch at ${origin.id}.`);
+    cases++;
+   }
+   assert(cases>=500,`Expected broad movement coverage; only ${cases} cases ran.`);
+  });
+  test('Extracted distance calculations match the original blocker-aware algorithm',()=>{
+   let cases=0;
+   for(let i=0;i<board.stations.length;i+=4){
+    const from=board.stations[i].id;
+    for(let j=1;j<board.stations.length;j+=17){
+     const to=board.stations[(i+j)%board.stations.length].id;
+     const blockers=new Set();
+     for(let k=(i+j*3)%board.stations.length;k<board.stations.length;k+=37)if(board.stations[k].id!=='sheldonian')blockers.add(board.stations[k].id);
+     for(const line of [null,...board.stations[i].lines]){
+      const expected=referenceBlockerDistance(from,to,line,blockers);
+      const actual=engine.blockerAwareDist(from,to,line,[...blockers]);
+      assert(Math.abs(actual-expected)<1e-9,`Distance mismatch ${from} to ${to} (${line||'any line'}).`);
+      cases++;
+     }
+    }
+   }
+   assert(cases>=500,`Expected broad distance coverage; only ${cases} cases ran.`);
+  });
+  test('Extracted furthest-station and blocker-legality helpers preserve rule results',()=>{
+   for(const st of board.stations)for(const line of st.lines){
+    const result=engine.furthestStationsOnLine(st.id,line);
+    const adj=adjacency[line],dist=new Map([[st.id,0]]),q=[st.id];
+    for(let n=0;n<q.length;n++)for(const next of adj.get(q[n])||[])if(!dist.has(next)){dist.set(next,dist.get(q[n])+1);q.push(next);}
+    const max=Math.max(0,...dist.values());
+    const expected=[...dist.entries()].filter(([,d])=>d===max).map(([id])=>id).sort((a,b)=>stationMap.get(a).name.localeCompare(stationMap.get(b).name));
+    assert(result.distance===max&&JSON.stringify(result.stations)===JSON.stringify(expected),`Furthest-station mismatch at ${st.id}/${line}.`);
+   }
+   const blockers=['st_hughs'],occupied=['st_annes'];
+   assert(!engine.isLegalBlockerDestination('sheldonian',blockers,occupied),'Sheldonian must remain illegal.');
+   assert(!engine.isLegalBlockerDestination('st_hughs',blockers,occupied),'Existing blocker must remain illegal.');
+   assert(!engine.isLegalBlockerDestination('st_annes',blockers,occupied),'Occupied station must remain illegal.');
+   assert(!engine.isLegalBlockerDestination('st_antony',blockers,occupied),'Unknown station must remain illegal.');
+   assert(!engine.isLegalBlockerDestination('st_antonys',blockers,occupied,'st_antonys'),'Reserved station must remain illegal.');
+   assert(engine.isLegalBlockerDestination('st_antonys',blockers,occupied),'Unoccupied station must remain legal.');
+  });
+  test('Pure board functions require explicit blocker inputs',()=>{
+   let movementRejected=false,distanceRejected=false;
+   try{frame.contentWindow.OxfordBoardData.computeReachableMoves('sheldonian',null,6,true);}catch(e){movementRejected=true;}
+   try{frame.contentWindow.OxfordBoardData.blockerAwareDist('sheldonian','st_hughs',null);}catch(e){distanceRejected=true;}
+   assert(movementRejected&&distanceRejected,'Pure functions accepted an omitted blocker set.');
+  });
   test('Board contains 158 uniquely identified stations',()=>{
    assert(board.stations.length===158,`Expected 158 stations; found ${board.stations.length}.`);
    const ids=board.stations.map(s=>s.id); assert(new Set(ids).size===ids.length,'Duplicate station IDs found.');
@@ -493,10 +620,520 @@
   });
 
 
+  test('Seeded random streams reproduce identical sequences',()=>{
+   const a=api.random.sample(7654321,'dice',12),b=api.random.sample(7654321,'dice',12);
+   assert(JSON.stringify(a)===JSON.stringify(b),'Identical seeds did not reproduce the same dice stream.');
+   return `12 dice-stream values reproduced exactly from seed 7654321`;
+  });
+  test('Named random streams are independent',()=>{
+   const a=api.random.createStreams(123456),b=api.random.createStreams(123456);
+   for(let i=0;i<25;i++)a.get('ai').nextFloat();
+   const untouched=b.get('dice').nextFloat();
+   const baseline=api.random.sample(123456,'dice',1)[0];
+   assert(untouched===baseline,'Drawing from the AI stream changed the dice stream.');
+   return `25 AI draws left the independently seeded dice stream unchanged`;
+  });
+  test('Random integer generation respects inclusive bounds',()=>{
+   const rng=api.random.createStreams(998877).get('dice');
+   const values=Array.from({length:2000},()=>rng.nextInt(6)+1);
+   assert(values.every(x=>Number.isInteger(x)&&x>=1&&x<=6),'Random die result fell outside 1–6.');
+   assert(new Set(values).size===6,'The seeded sample did not exercise all six die faces.');
+   return `2,000 seeded die rolls stayed within 1–6 and exercised all faces`;
+  });
+  test('Application random stream diagnostics expose independent named streams',()=>{
+   const names=api.random.createStreams(42);
+   for(const name of ['deal','hazard','dice','ai','benchmark','belief','search','rollout'])
+    assert(typeof names.get(name).nextFloat==='function',`Missing random stream: ${name}`);
+   return `All eight named streams are available`;
+  });
+  test('Random stream snapshots reproduce the next sequence exactly',()=>{
+   const original=api.random.createStreams(314159);
+   for(let i=0;i<17;i++)original.get('hazard').nextFloat();
+   const restored=api.random.createStreams(original.snapshot());
+   assert(restored.get('hazard').getDrawCount()===17,'Snapshot did not preserve the Hazard stream draw count.');
+   const a=Array.from({length:10},()=>original.get('hazard').nextFloat());
+   const b=Array.from({length:10},()=>restored.get('hazard').nextFloat());
+   assert(JSON.stringify(a)===JSON.stringify(b),'Restored random stream did not continue the original sequence.');
+   assert(restored.get('hazard').getDrawCount()===27,'Restored draw count did not continue from the snapshot.');
+   const cloned=original.get('hazard').clone();
+   assert(cloned.getDrawCount()===original.get('hazard').getDrawCount(),'Cloned stream did not preserve its draw count.');
+   return `Hazard stream restored after 17 draws, reproduced the next 10 values, and retained draw counts`;
+  });
+  test('Forked random streams are repeatable and isolated',()=>{
+   const parent=api.random.createStreams(271828).get('search');
+   const childA=parent.fork('candidate-1'),childB=api.random.createStreams(271828).get('search').fork('candidate-1');
+   const a=Array.from({length:8},()=>childA.nextFloat()),b=Array.from({length:8},()=>childB.nextFloat());
+   assert(JSON.stringify(a)===JSON.stringify(b),'Same parent seed and fork label did not reproduce child stream.');
+   return `Fork label candidate-1 produced a repeatable independent stream`;
+  });
+  test('Move simulation applies a legal move to an independent snapshot',()=>{
+   const legalMove=api.boardEngine.computeReachableMoves('sheldonian','green',1,false,[]).find(m=>m.stationId==='blackwells');
+   configure({seed:501,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}],reachableMoves:[legalMove]});
+   const before=api.engineState.capture(),move=before.fields.reachableMoves[0];
+   const result=api.moveSimulation.simulateMove(before,move);
+   assert(result.snapshot.fields.players[0].stationId==='blackwells','Simulated player should arrive at the selected station.');
+   assert(result.snapshot.fields.players[0].currentLine==='green'&&result.snapshot.fields.players[0].previousLine==='green','Selected line should become current and previous line.');
+   assert(before.fields.players[0].stationId==='sheldonian','Source snapshot must remain unchanged.');
+   assert(result.outcome.fromStationId==='sheldonian'&&result.outcome.steps===1,'Outcome should describe the move.');
+  });
+  test('Move simulation collects a Souvenir and reports the next decision',()=>{
+   const move=api.boardEngine.computeReachableMoves('sheldonian','green',1,false,[]).find(m=>m.stationId==='blackwells');
+   configure({seed:502,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',name:'Blackwell’s',visited:false}]}],reachableMoves:[move]});
+   const snap=api.engineState.capture(),result=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
+   assert(result.snapshot.fields.players[0].souvenirs[0].visited,'Souvenir should be stamped in the simulated state.');
+   assert(result.outcome.souvenirCollected?.stationId==='blackwells','Outcome should identify the collected Souvenir.');
+   assert(result.outcome.continuation.includes('souvenir-acknowledgement'),'Human Souvenir acknowledgement should be represented explicitly.');
+  });
+  test('Move simulation models six-based blocker relocation before arrival resolution',()=>{
+   const move=api.boardEngine.computeReachableMoves('sheldonian','green',6,true,['blackwells']).find(m=>m.stationId==='blackwells'&&m.reopenedBlockers.includes('blackwells'));
+   configure({seed:503,phase:'SELECT_MOVE',dieRoll:6,blockers:['blackwells'],players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',name:'Blackwell’s',visited:false}]}],reachableMoves:[move]});
+   const snap=api.engineState.capture(),result=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]),f=result.snapshot.fields;
+   assert(!f.blockers.has('blackwells'),'Reopened blocker should be removed from the board.');
+   assert(f.phase==='MOVE_BLOCKER'&&f.blockerSequence?.source==='rolled six','Simulation should enter the blocker-relocation phase.');
+   assert(f.blockerSequence.pendingBlockers[0]==='blackwells'&&f.blockerMovesLeft===1,'Pending blocker relocation should be preserved.');
+   assert(!f.players[0].souvenirs[0].visited,'Souvenir arrival resolution must wait until blocker relocation finishes.');
+   assert(result.outcome.continuation[0]==='blocker-relocation'&&result.outcome.continuation.includes('souvenir-acknowledgement'),'Continuation should preserve the actual resolution order.');
+  });
+  test('Move simulation detects a winning return to the Sheldonian',()=>{
+   const move=api.boardEngine.computeReachableMoves('blackwells','green',1,false,[]).find(m=>m.stationId==='sheldonian');
+   configure({seed:504,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'blackwells',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:true}]}],reachableMoves:[move]});
+   const snap=api.engineState.capture(),result=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
+   assert(result.outcome.wins&&result.snapshot.fields.phase==='GAME_OVER','Completing all Souvenirs and returning should win.');
+   assert(result.snapshot.fields.finishOrder[0]==='p1','Winner should be added to finish order.');
+  });
+  test('Move simulation exposes interchange choices without drawing a Hazard',()=>{
+   const move=api.boardEngine.computeReachableMoves('radcliffe_obs','brown',1,false,[]).find(m=>m.stationId==='green_templeton');
+   configure({seed:505,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'radcliffe_obs',currentLine:'brown',souvenirs:[]}],reachableMoves:[move]});
+   const snap=api.engineState.capture(),result=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
+   assert(result.outcome.continuation.includes('interchange-choice'),'Interchange should require an explicit line decision.');
+   assert(result.outcome.availableInterchangeLines.length>1,'Available interchange lines should be reported.');
+   assert(result.outcome.hazardDrawRequired===false&&result.outcome.hazardDrawOnLineSwitch===true,'A Hazard should be drawn only if the player chooses a different line.');
+  });
+  test('Move simulation rejects a move not present in the legal candidate set',()=>{
+   const move=api.boardEngine.computeReachableMoves('sheldonian','green',1,false,[]).find(m=>m.stationId==='blackwells');
+   configure({seed:506,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}],reachableMoves:[move]});
+   const snap=api.engineState.capture();let rejected=false;
+   try{api.moveSimulation.simulateMove(snap,{stationId:'rad_cam',lineId:'magenta',steps:1,path:['sheldonian','rad_cam'],reopenedBlockers:[]});}catch(_){rejected=true;}
+   assert(rejected,'A candidate outside the legal move set must be rejected.');
+  });
+  test('Move simulation preserves live state and random-stream continuation',()=>{
+   const move=api.boardEngine.computeReachableMoves('sheldonian','green',1,false,[]).find(m=>m.stationId==='blackwells');
+   configure({seed:507,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}],reachableMoves:[move]});
+   const before=api.snapshot(),draws=api.random.drawCounts(),snap=api.engineState.capture();
+   api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
+   const after=api.snapshot();
+   assert(after.players[0].stationId===before.players[0].stationId,'Simulation must not move the live player.');
+   assert(JSON.stringify(api.random.drawCounts())===JSON.stringify(draws),'Simulation must not consume live random streams.');
+  });
+  test('Move simulation caps recent station history at six entries',()=>{
+   const move=api.boardEngine.computeReachableMoves('sheldonian','green',1,false,[]).find(m=>m.stationId==='blackwells');
+   configure({seed:508,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',recentStations:['a','b','c','d','e','f'],souvenirs:[]}],reachableMoves:[move]});
+   const snap=api.engineState.capture(),result=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
+   assert(result.snapshot.fields.players[0].recentStations.length===6,'Recent station history should remain capped at six.');
+   assert(result.snapshot.fields.players[0].recentStations.at(-1)==='blackwells','Most recent station should be appended.');
+  });
+  test('Turn simulation relocates a blocker legally and completes the sequence',()=>{
+   configure({seed:601,phase:'MOVE_BLOCKER',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]}],blockers:['carfax'],blockerActorId:'p1',blockerMovesLeft:1,blockerSequence:{id:1,actorId:'p1',source:'MOVE_ONE_BLOCKER',remaining:1,pendingBlockers:['carfax'],reopened:false,movedPairs:[]}});
+   const snap=api.engineState.capture(),r=api.turnSimulation.relocateBlocker(snap,'carfax','blackwells');
+   assert(r.snapshot.fields.blockers.has('blackwells')&&!r.snapshot.fields.blockers.has('carfax'),'Blocker should move from source to destination.');
+   assert(r.snapshot.fields.phase==='TURN_COMPLETE'&&r.outcome.type==='blocker-sequence-complete','Completed sequence should expose turn completion.');
+   assert(snap.fields.blockers.has('carfax'),'Input snapshot must remain unchanged.');
+  });
+  test('Turn simulation rejects illegal blocker destinations',()=>{
+   configure({seed:602,phase:'MOVE_BLOCKER',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]}],blockers:['carfax'],blockerActorId:'p1',blockerMovesLeft:1,blockerSequence:{id:1,actorId:'p1',source:'MOVE_ONE_BLOCKER',remaining:1,pendingBlockers:['carfax'],reopened:false,movedPairs:[]}});
+   const snap=api.engineState.capture();let rejected=false;try{api.turnSimulation.relocateBlocker(snap,'carfax','sheldonian');}catch(_){rejected=true;}
+   assert(rejected,'Sheldonian must remain an illegal blocker destination.');
+  });
+  test('Turn simulation completes a six-reopened blocker before stamping the pending Souvenir',()=>{
+   const move=api.boardEngine.computeReachableMoves('sheldonian','green',6,true,['blackwells']).find(m=>m.stationId==='blackwells'&&m.reopenedBlockers.includes('blackwells'));
+   configure({seed:603,phase:'SELECT_MOVE',dieRoll:6,blockers:['blackwells'],players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',name:'Blackwell’s',visited:false}]}],reachableMoves:[move]});
+   const snap=api.engineState.capture(),m=api.moveSimulation.simulateMove(snap,snap.fields.reachableMoves[0]);
+   const r=api.turnSimulation.relocateBlocker(m.snapshot,'blackwells','rad_cam');
+   assert(r.snapshot.fields.players[0].souvenirs[0].visited,'Souvenir should be stamped after blocker relocation.');
+   assert(r.snapshot.fields.phase==='SOUVENIR_ACK','Human Souvenir acknowledgement should be next.');
+   assert(!snap.fields.players[0].souvenirs[0].visited,'Source snapshot must remain unchanged.');
+  });
+  test('Turn simulation stays on an interchange line without drawing a Hazard',()=>{
+   const move=api.boardEngine.computeReachableMoves('radcliffe_obs','brown',1,false,[]).find(m=>m.stationId==='green_templeton');
+   configure({seed:604,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'radcliffe_obs',currentLine:'brown',souvenirs:[]}],reachableMoves:[move],hazardDeck:[{id:'h1',effect:'MISS_TURN',title:'Test'}]});
+   const sim=api.moveSimulation.simulateMove(api.engineState.capture(),move),before=sim.snapshot.random.drawCounts.hazard;
+   const r=api.turnSimulation.chooseInterchangeLine(sim.snapshot,'brown');
+   assert(r.outcome.type==='stayed-on-line'&&!r.outcome.hazardDrawn,'Staying should not draw a Hazard.');
+   assert(r.snapshot.fields.hazardDeck.length===1&&r.snapshot.random.drawCounts.hazard===before,'Stay must preserve deck and RNG.');
+  });
+  test('Turn simulation switches interchange line and draws exactly one Hazard',()=>{
+   const move=api.boardEngine.computeReachableMoves('radcliffe_obs','brown',1,false,[]).find(m=>m.stationId==='green_templeton');
+   configure({seed:605,phase:'SELECT_MOVE',dieRoll:1,players:[{id:'p1',name:'One',type:'human',stationId:'radcliffe_obs',currentLine:'brown',souvenirs:[]}],reachableMoves:[move],hazardDeck:[{id:'h1',effect:'MISS_TURN',title:'Test'}]});
+   const sim=api.moveSimulation.simulateMove(api.engineState.capture(),move),r=api.turnSimulation.chooseInterchangeLine(sim.snapshot,'black');
+   assert(r.outcome.hazardDrawn&&r.outcome.card.id==='h1','Switch should draw the top Hazard card.');
+   assert(r.snapshot.fields.pendingHazard.id==='h1'&&r.snapshot.fields.phase==='HAZARD_RESOLUTION','Drawn card should await explicit resolution.');
+   assert(r.snapshot.random.drawCounts.hazard===sim.snapshot.random.drawCounts.hazard,'Drawing an existing deck card should not consume shuffle randomness.');
+  });
+  test('Turn simulation resolves a miss-turn Hazard without skipping the current turn',()=>{
+   configure({seed:606,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[]}],pendingHazard:{id:'h',title:'Lecture clash',desc:'Miss a turn',effect:'MISS_TURN'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());
+   assert(r.snapshot.fields.players[0].skipNextTurn&&r.snapshot.fields.phase==='TURN_COMPLETE','Miss-turn should schedule the penalty but complete the current turn.');
+  });
+  test('Turn simulation advances extra turns and consumes the flag',()=>{
+   configure({seed:607,phase:'TURN_COMPLETE',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',extraTurn:true,souvenirs:[]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[]}]});
+   const r=api.turnSimulation.completeTurn(api.engineState.capture());
+   assert(r.snapshot.fields.currentIdx===0&&r.snapshot.fields.phase==='ROLL_DIE'&&!r.snapshot.fields.players[0].extraTurn,'Extra turn should retain current player and consume flag.');
+  });
+  test('Turn simulation skips bots and exposes human missed-turn acknowledgement',()=>{
+   configure({seed:608,phase:'TURN_COMPLETE',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Bot',type:'easy',stationId:'blackwells',skipNextTurn:true,souvenirs:[]},{id:'p3',name:'Three',type:'human',stationId:'carfax',skipNextTurn:true,souvenirs:[]},{id:'p4',name:'Four',type:'human',stationId:'rad_cam',souvenirs:[]}]});
+   const r=api.turnSimulation.completeTurn(api.engineState.capture());
+   assert(r.snapshot.fields.currentIdx===2&&r.snapshot.fields.phase==='TURN_SKIP_ACK','A skipped human should be asked to acknowledge.');
+   assert(!r.snapshot.fields.players[1].skipNextTurn&&!r.snapshot.fields.players[2].skipNextTurn,'Skipped flags should be consumed.');
+   const next=api.turnSimulation.acknowledgeSkippedTurn(r.snapshot);
+   assert(next.snapshot.fields.currentIdx===3&&next.snapshot.fields.phase==='ROLL_DIE','Acknowledgement should advance to the next eligible player.');
+  });
+  test('Turn simulation preserves Hazard effects requiring player choices',()=>{
+   configure({seed:609,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]}],pendingHazard:{id:'g',title:'Oxford Graduate',desc:'Choose a station',effect:'GOTO_ANYWHERE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());
+   assert(r.outcome.type==='hazard-choice-required'&&r.outcome.effect==='GOTO_ANYWHERE','Choice-based Hazard should be surfaced, not guessed.');
+   assert(r.snapshot.fields.pendingHazard.effect==='GOTO_ANYWHERE'&&r.snapshot.fields.phase==='HAZARD_CHOICE','Pending choice must remain serializable.');
+  });
+  test('Oxford Graduate choice teleports to any valid station and leaves interchange uncommitted',()=>{
+   configure({seed:610,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}],pendingHazard:{id:'g',title:'Oxford Graduate',effect:'GOTO_ANYWHERE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture()),chosen=api.turnSimulation.chooseGraduateDestination(r.snapshot,'green_templeton');
+   assert(chosen.snapshot.fields.players[0].stationId==='green_templeton'&&chosen.snapshot.fields.players[0].currentLine===null,'Teleport to interchange should leave its line uncommitted.');
+   assert(chosen.snapshot.fields.phase==='TURN_COMPLETE','A completed teleport should complete the turn.');
+  });
+  test('G&D choice requires a different player and resolves both arrivals in order',()=>{
+   configure({seed:611,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[]}],pendingHazard:{id:'g',title:'I Scream For',effect:'GOTO_GDS_FRIEND'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture()),b=api.turnSimulation.chooseGdsBranch(r.snapshot,'gds_jericho');
+   let rejected=false;try{api.turnSimulation.chooseGdsFriend(b.snapshot,'p1');}catch(_){rejected=true;}
+   assert(rejected,'The active player cannot choose themselves as their friend.');
+   const done=api.turnSimulation.chooseGdsFriend(b.snapshot,'p2');
+   assert(done.snapshot.fields.players.every(p=>p.stationId==='gds_jericho'),'Both players should arrive at the chosen branch.');
+   assert(done.snapshot.fields.phase==='TURN_COMPLETE'&&!done.snapshot.fields.pendingTeleportQueue,'The two-player queue should complete cleanly.');
+  });
+  test('G&D teleport waits for blocker relocation and Souvenir acknowledgement before moving the friend',()=>{
+   configure({seed:612,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'gds_jericho',name:'G&D',visited:false}]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[]}],blockers:['gds_jericho'],pendingHazard:{id:'g',title:'I Scream For',effect:'GOTO_GDS_FRIEND'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture()),b=api.turnSimulation.chooseGdsBranch(r.snapshot,'gds_jericho'),q=api.turnSimulation.chooseGdsFriend(b.snapshot,'p2');
+   assert(q.snapshot.fields.phase==='MOVE_BLOCKER'&&q.snapshot.fields.players[0].stationId==='gds_jericho'&&q.snapshot.fields.players[1].stationId==='blackwells','First arrival and blocker relocation must precede the second arrival.');
+   const moved=api.turnSimulation.relocateBlocker(q.snapshot,'gds_jericho','rad_cam');
+   assert(moved.snapshot.fields.players[1].stationId==='blackwells'&&moved.snapshot.fields.phase==='SOUVENIR_ACK','Souvenir acknowledgement should pause before the friend moves.');
+   const resumed=api.turnSimulation.acknowledgeSouvenir(moved.snapshot);
+   assert(resumed.snapshot.fields.players[1].stationId==='gds_jericho'&&resumed.snapshot.fields.phase==='TURN_COMPLETE','Friend should move after blocker and Souvenir resolution.');
+  });
+  test('Problem Sheet requires a friend and then a destination',()=>{
+   configure({seed:613,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[]}],pendingHazard:{id:'p',title:'Problem Sheet',effect:'DIRECT_ANYWHERE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture()),f=api.turnSimulation.chooseDirectFriend(r.snapshot,'p2');
+   const d=api.turnSimulation.chooseDirectDestination(f.snapshot,'rad_cam');
+   assert(d.snapshot.fields.players[0].stationId==='rad_cam'&&d.snapshot.fields.phase==='TURN_COMPLETE','Directed player should be teleported to the selected station.');
+  });
+  test('Problem Sheet rejects the active player as their own director',()=>{
+   configure({seed:614,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[]}],pendingHazard:{id:'p',title:'Problem Sheet',effect:'DIRECT_ANYWHERE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());let rejected=false;
+   try{api.turnSimulation.chooseDirectFriend(r.snapshot,'p1');}catch(_){rejected=true;}
+   assert(rejected,'The active player cannot direct themselves.');
+  });
+  test('Freshers Flu teleports to Jericho and schedules a missed next turn',()=>{
+   configure({seed:615,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]}],pendingHazard:{id:'f',title:"Freshers' Flu",desc:'Flu',effect:'GOTO_JERICHO_SKIP'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());
+   assert(r.snapshot.fields.players[0].stationId==='jericho_health'&&r.snapshot.fields.players[0].skipNextTurn,'Freshers Flu should teleport and schedule the skip.');
+   assert(r.snapshot.fields.phase==='TURN_COMPLETE','The current turn should finish normally.');
+  });
+  test('Summer Eights queues every player at Boathouse Island',()=>{
+   configure({seed:616,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Two',type:'easy',stationId:'blackwells',souvenirs:[]},{id:'p3',name:'Three',type:'human',stationId:'carfax',souvenirs:[]}],pendingHazard:{id:'s',title:'Summer Eights',effect:'ALL_BOATHOUSE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());
+   assert(r.snapshot.fields.players.every(p=>p.stationId==='boathouse_island'),'Every player should be teleported.');
+   assert(r.snapshot.fields.phase==='TURN_COMPLETE'&&!r.snapshot.fields.pendingTeleportQueue,'All arrivals should be resolved in order.');
+  });
+  test('Bodleian Hazard teleports directly without an interchange prompt',()=>{
+   configure({seed:617,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]}],pendingHazard:{id:'b',title:'Essay Crisis',effect:'GOTO_BODLEIAN'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());
+   assert(r.snapshot.fields.players[0].stationId==='bodleian'&&r.snapshot.fields.phase==='TURN_COMPLETE','Bodleian teleport should complete.');
+  });
+  test('Forgotten Something resolves a unique furthest station automatically',()=>{
+   const unique=board.stations.flatMap(st=>st.lines.map(line=>({station:st.id,line,stations:api.boardEngine.furthestStationsOnLine(st.id,line).stations}))).find(x=>x.stations.length===1);
+   assert(!!unique,'Board should contain a unique furthest-station case.');
+   configure({seed:618,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:unique.station,currentLine:unique.line,previousLine:unique.line,souvenirs:[]}],pendingHazard:{id:'x',title:'Forgotten Something',effect:'GOTO_FURTHEST_LINE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture());
+   assert(r.snapshot.fields.players[0].stationId===unique.stations[0]&&r.snapshot.fields.phase==='TURN_COMPLETE','Unique furthest station should be automatic.');
+  });
+  test('Tied furthest-station choice rejects destinations outside the tie',()=>{
+   const tied=board.stations.flatMap(st=>st.lines.map(line=>({station:st.id,line,stations:api.boardEngine.furthestStationsOnLine(st.id,line).stations}))).find(x=>x.stations.length>1);
+   assert(!!tied,'Board should contain a tied furthest-station case.');
+   configure({seed:619,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:tied.station,currentLine:tied.line,previousLine:tied.line,souvenirs:[]}],pendingHazard:{id:'x',title:'Forgotten Something',effect:'GOTO_FURTHEST_LINE'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture()),outside=board.stations.find(st=>!tied.stations.includes(st.id)).id;
+   let rejected=false;try{api.turnSimulation.chooseFurthestDestination(r.snapshot,outside);}catch(_){rejected=true;}
+   assert(rejected,'A station outside the furthest tie must be rejected.');
+  });
+  test('Teleport queue pauses when a later player needs a Souvenir acknowledgement',()=>{
+   configure({seed:620,phase:'HAZARD_RESOLUTION',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[]},{id:'p2',name:'Two',type:'human',stationId:'blackwells',souvenirs:[{stationId:'gds_jericho',name:'G&D',visited:false}]}],pendingHazard:{id:'g',title:'I Scream For',effect:'GOTO_GDS_FRIEND'}});
+   const r=api.turnSimulation.resolveHazard(api.engineState.capture()),b=api.turnSimulation.chooseGdsBranch(r.snapshot,'gds_jericho'),q=api.turnSimulation.chooseGdsFriend(b.snapshot,'p2');
+   assert(q.snapshot.fields.phase==='SOUVENIR_ACK'&&q.snapshot.fields.players[1].stationId==='gds_jericho'&&q.snapshot.fields.players[1].souvenirs[0].visited,'Later player arrival should pause on its own Souvenir acknowledgement.');
+   const restored=api.engineState.deserialize(api.engineState.serialize(q.snapshot));
+   const ack=api.turnSimulation.acknowledgeSouvenir(restored);
+   assert(ack.snapshot.fields.players[1].stationId==='gds_jericho'&&ack.snapshot.fields.phase==='TURN_COMPLETE'&&!ack.snapshot.fields.pendingTeleportQueue,'Acknowledgement should finish the teleport queue without overwriting its phase.');
+  });
+  test('Turn simulation rolls once and generates legal movement options',()=>{
+   configure({seed:701,phase:'ROLL_DIE',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}]});
+   const snap=api.engineState.capture(),before=snap.random.drawCounts.dice,r=api.turnSimulation.rollDie(snap);
+   assert(r.outcome.type==='move-selection-required','A player with legal movement should receive move choices.');
+   assert(r.snapshot.fields.phase==='SELECT_MOVE'&&r.snapshot.fields.dieRoll===r.outcome.roll,'The roll and phase should be persisted.');
+   assert(r.snapshot.fields.reachableMoves.length===r.outcome.moveCount&&r.outcome.moveCount>0,'Legal move candidates should be returned.');
+   assert(r.snapshot.random.drawCounts.dice===before+1&&snap.random.drawCounts.dice===before,'Exactly one cloned dice draw should be consumed.');
+  });
+  test('A six enables blocker reopening in the generated move set',()=>{
+   let seed=1;while(api.random.createStreams(seed).get('dice').nextInt(6)!==5)seed++;
+   configure({seed,phase:'ROLL_DIE',blockers:['blackwells'],players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}]});
+   const r=api.turnSimulation.rollDie(api.engineState.capture());
+   assert(r.outcome.roll===6&&r.outcome.canReopenBlockers,'The deterministic scenario should roll six.');
+   assert(r.snapshot.fields.reachableMoves.some(m=>m.reopenedBlockers.includes('blackwells')),'Six should permit a path through a blocked station.');
+  });
+  test('Dice rolls are reproducible from an identical snapshot',()=>{
+   configure({seed:703,phase:'ROLL_DIE',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}]});
+   const snap=api.engineState.capture(),a=api.turnSimulation.rollDie(snap),b=api.turnSimulation.rollDie(snap);
+   assert(a.outcome.roll===b.outcome.roll,'Identical snapshots should produce identical dice rolls.');
+   assert(JSON.stringify(a.snapshot.random)===JSON.stringify(b.snapshot.random),'Identical snapshots should produce identical random continuation.');
+  });
+  test('Dice simulation rejects calls outside the roll phase',()=>{
+   configure({seed:704,phase:'SELECT_MOVE',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}]});
+   let rejected=false;try{api.turnSimulation.rollDie(api.engineState.capture());}catch(_){rejected=true;}
+   assert(rejected,'A second roll must not be allowed during movement selection.');
+  });
+  test('Dice simulation does not mutate live player state or random streams',()=>{
+   configure({seed:705,phase:'ROLL_DIE',players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',currentLine:'green',souvenirs:[]}]});
+   const before=api.snapshot(),draws=api.random.drawCounts();api.turnSimulation.rollDie(api.engineState.capture());
+   const after=api.snapshot();
+   assert(after.phase===before.phase&&after.players[0].stationId===before.players[0].stationId,'Live game state must remain unchanged.');
+   assert(JSON.stringify(api.random.drawCounts())===JSON.stringify(draws),'Live random streams must remain unchanged.');
+  });
+  test('A player with an uncommitted interchange line gets all served-line movement options',()=>{
+   configure({seed:706,phase:'ROLL_DIE',players:[{id:'p1',name:'One',type:'human',stationId:'green_templeton',currentLine:null,souvenirs:[]}]});
+   const r=api.turnSimulation.rollDie(api.engineState.capture());
+   const lines=new Set(r.snapshot.fields.reachableMoves.map(m=>m.lineId));
+   assert([...api.getBoard().stations.find(st=>st.id==='green_templeton').lines].every(line=>lines.has(line)),'An uncommitted interchange should generate candidates on every served line.');
+  });
+  test('Engine-state capture includes simulation fields and excludes runtime callbacks',()=>{
+   configure({seed:441,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'rad_cam',visited:false}]}],blockers:['carfax']});
+   const snap=api.engineState.capture();
+   assert(snap.schema==='oxford-game-engine-state'&&snap.version===1,'Snapshot schema/version should be explicit.');
+   assert(api.engineState.fields.every(k=>Object.prototype.hasOwnProperty.call(snap.fields,k)),'Every declared simulation field should be captured.');
+   assert(!('botTimer' in snap.fields)&&!('afterBlockerCallback' in snap.fields),'Timers and callback closures must be excluded.');
+   assert(isSet(snap.fields.blockers)&&snap.fields.blockers.has('carfax'),'Blockers should remain a Set in memory.');
+  });
+  test('Cloned engine states are deeply independent from the live state',()=>{
+   configure({seed:442,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'rad_cam',visited:false}]}],blockers:['carfax']});
+   const original=api.engineState.capture(),copy=api.engineState.clone(original);
+   copy.fields.players[0].souvenirs[0].visited=true;copy.fields.blockers.add('high_street');
+   assert(!original.fields.players[0].souvenirs[0].visited,'Nested player/souvenir data must not be shared.');
+   assert(!original.fields.blockers.has('high_street'),'Blocker Set must not be shared.');
+   assert(!api.snapshot().players[0].souvenirs[0].visited,'Editing a clone must not alter the live game.');
+  });
+  test('Engine-state JSON round-trip preserves Sets, nested data and random continuation',()=>{
+   configure({seed:443,players:[{id:'p1',name:'One',type:'human',stationId:'sheldonian',souvenirs:[{stationId:'rad_cam',visited:false}]}],blockers:['carfax']});
+   const snap=api.engineState.capture(),restored=api.engineState.deserialize(api.engineState.serialize(snap));
+   assert(isSet(restored.fields.blockers)&&restored.fields.blockers.has('carfax'),'Set should be revived.');
+   assert(restored.fields.players[0].souvenirs[0].stationId==='rad_cam','Nested player data should survive.');
+   const r1=api.random.createStreams(snap.random),r2=api.random.createStreams(restored.random);
+   assert(r1.get('dice').nextFloat()===r2.get('dice').nextFloat(),'Random stream continuation should survive serialization.');
+  });
+  test('Engine-state capture preserves pending movement and blocker data',()=>{
+   configure({seed:444,phase:'MOVE',dieRoll:6,blockers:['carfax'],reachableMoves:[{stationId:'high_street',lineId:'blue',path:['sheldonian','high_street'],reopenedBlockers:['carfax']}],blockerMovesLeft:1,blockerActorId:'p1',blockerSequence:{id:7,actorId:'p1',source:'test',remaining:1,pendingBlockers:['carfax'],reopened:true,sourceStations:['carfax'],currentFrom:null,movedPairs:[{from:'carfax',to:'high_street'}],startedAt:123}});
+   const snap=api.engineState.capture();
+   assert(snap.fields.phase==='MOVE'&&snap.fields.dieRoll===6,'Phase and die roll should be captured.');
+   assert(snap.fields.reachableMoves[0].path.join(',')==='sheldonian,high_street','Movement paths should be deeply copied.');
+   assert(snap.fields.blockerSequence.movedPairs[0].to==='high_street','Pending blocker sequence should be captured.');
+   const copy=api.engineState.clone(snap);copy.fields.blockerSequence.movedPairs[0].to='rad_cam';
+   assert(snap.fields.blockerSequence.movedPairs[0].to==='high_street','Nested blocker sequence data must be independent.');
+  });
+  test('Engine-state clone rejects unsupported schema versions',()=>{
+   let rejected=false;try{api.engineState.clone({schema:'oxford-game-engine-state',version:999,fields:{},random:{}});}catch(_){rejected=true;}
+   assert(rejected,'Invalid schema/version must be rejected.');
+  });
+  test('Engine-state capture and copying do not consume random streams',()=>{
+   configure({seed:445});const before=api.random.drawCounts();
+   const snap=api.engineState.capture();api.engineState.serialize(snap);api.engineState.clone(snap);
+   const after=api.random.drawCounts();
+   assert(JSON.stringify(before)===JSON.stringify(after),'Capture, clone and serialization must not draw randomness.');
+  });
+  test('Game observations redact every opponent Souvenir station identifier',()=>{
+   configure({players:[{id:'a',type:'easy',stationId:'sheldonian',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',souvenirs:[{stationId:'bodleian',visited:false}]}],hazardDeck:Array.from({length:70},(_,i)=>({id:'hidden-'+i,effect:'MISS_TURN'}))});
+   const view=api.gameSimulation.observation(api.engineState.capture());
+   assert(view.fields.players[0].souvenirs[0].stationId==='blackwells','The acting player must retain their own objective.');
+   assert(!('stationId' in view.fields.players[1].souvenirs[0]),'Opponent objective station leaked into policy observation.');
+   assert(view.fields.hazardDeck.length===0&&view.fields.publicHazardDeckCount===70,'Future Hazard deck order/count redaction is incorrect.');
+   assert(!('random' in view),'Private RNG state leaked into policy observation.');
+  });
+  test('Policy-driven turn completes using the shared roll, move and continuation transitions',()=>{
+   configure({seed:123,players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',previousLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',previousLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
+   const snap=api.engineState.capture(),result=api.gameSimulation.runTurn(snap);
+   assert(result.status==='turn-complete','Expected one completed player turn, got '+result.status+'.');
+   assert(result.snapshot.fields.currentIdx===1,'Turn runner did not advance to the next player.');
+   assert(snap.fields.phase==='ROLL_DIE'&&snap.fields.players[0].stationId==='sheldonian','Runner mutated its input snapshot.');
+  });
+  test('A turn can pause for an external move decision and resume from a serialised snapshot',()=>{
+   configure({seed:321,players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',previousLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',previousLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
+   const paused=api.gameSimulation.runTurn(api.engineState.capture(),{requireDecisions:true});
+   assert(paused.status==='decision-required'&&paused.decision==='move','Expected a move decision pause.');
+   const restored=api.engineState.deserialize(api.engineState.serialize(paused.snapshot));
+   const resumed=api.gameSimulation.runTurn(restored,{policy:(type,view,opts)=>type==='move'?opts.moves[0]:type==='interchange'?view.fields.players[view.fields.currentIdx].currentLine:undefined,requireDecisions:true});
+   assert(resumed.status==='turn-complete','Resumed turn did not complete: '+resumed.status+'.');
+  });
+  test('Policy runner resolves blocker relocation through the production legality checks',()=>{
+   configure({phase:'MOVE_BLOCKER',players:[{id:0,type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]}],blockers:['carfax'],blockerMovesLeft:1,blockerSequence:{id:1,actorId:0,source:'MOVE_ONE_BLOCKER',remaining:1,pendingBlockers:['carfax'],reopened:false,movedPairs:[]}});
+   const result=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-easy'});
+   assert(result.status==='turn-complete','Blocker continuation did not complete.');
+   assert(!result.snapshot.fields.blockers.has('carfax'),'Original blocker was not relocated.');
+  });
+  test('Policy runner resolves a choice-based Graduate Hazard without inventing a game rule',()=>{
+   configure({phase:'HAZARD_RESOLUTION',players:[{id:0,type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],pendingHazard:{id:'g',title:'Graduate',effect:'GOTO_ANYWHERE'}});
+   const result=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-easy'});
+   assert(result.status==='turn-complete'&&result.snapshot.fields.players[0].stationId==='bodleian','Production Graduate destination selector was not applied.');
+  });
+  test('Problem Sheet destination policy observes the directing friend, not the target player',()=>{
+   configure({phase:'HAZARD_CHOICE',players:[{id:'target',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'friend',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],pendingHazard:{id:'p',title:'Problem Sheet',effect:'DIRECT_ANYWHERE'}});
+   const snap=api.engineState.capture();snap.fields.directSelection={chooserId:'friend',targetId:'target',askedByHuman:false};
+   let sawFriend=false;const result=api.gameSimulation.runTurn(snap,{policies:{friend:(type,view)=>{if(type==='direct-destination'){sawFriend=view.fields.players[view.fields.currentIdx].id==='friend'&&view.fields.players[1].souvenirs[0].stationId==='bodleian'&&!('stationId' in view.fields.players[0].souvenirs[0]);return 'rad_cam';}return undefined;}}});
+   assert(sawFriend&&result.status==='turn-complete'&&result.snapshot.fields.players[0].stationId==='rad_cam','Directing friend did not receive the correct private observation.');
+  });
+  test('An uncommitted teleported player may choose an interchange line without drawing a Hazard',()=>{
+   configure({phase:'SELECT_INTERCHANGE',players:[{id:'a',type:'easy',stationId:'green_templeton',currentLine:null,previousLine:null,souvenirs:[]}],hazardDeck:[{id:'h',title:'Test',effect:'MISS_TURN'}]});
+   const result=api.turnSimulation.chooseInterchangeLine(api.engineState.capture(),'brown');
+   assert(result.snapshot.fields.players[0].currentLine==='brown','Line was not committed.');
+   assert(result.outcome.hazardDrawn===false&&result.snapshot.fields.hazardDeck.length===1,'Free line commitment incorrectly drew a Hazard.');
+  });
+  test('Full-game runner reaches victory and preserves the winner in finish order',()=>{
+   const skip={id:'skip',title:'Skip',desc:'Skip next turn',effect:'MISS_TURN'};
+   configure({seed:123,players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',previousLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',previousLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],hazardDeck:Array.from({length:70},(_,i)=>({...skip,id:'skip'+i}))});
+   const result=api.gameSimulation.runGame(api.engineState.capture(),{maxTurns:50,maxTransitions:1000});
+   assert(result.status==='game-over','Expected a completed race, got '+result.status+'.');
+   assert(result.snapshot.fields.finishOrder.length===1&&result.winner==='a','Winner/finish order was not recorded.');
+  });
+  test('Default policy is deterministic for an identical snapshot and seed',()=>{
+   configure({seed:987,players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',previousLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',previousLine:'green',souvenirs:[]}]});
+   const snap=api.engineState.capture(),a=api.gameSimulation.runTurn(snap),b=api.gameSimulation.runTurn(snap);
+   assert(JSON.stringify(api.engineState.serialize(a.snapshot))===JSON.stringify(api.engineState.serialize(b.snapshot)),'Identical snapshots did not produce identical turn results.');
+  });
+  test('Game simulation returns a bounded transition-limit result instead of looping forever',()=>{
+   configure({seed:7,players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',previousLine:'green',souvenirs:[]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',previousLine:'green',souvenirs:[]}]});
+   const result=api.gameSimulation.runTurn(api.engineState.capture(),{maxTransitions:1});
+   assert(result.status==='transition-limit'&&result.transitions===1,'Transition safety limit was not enforced.');
+  });
+  test('AI policy library exposes three named deterministic policies',()=>{
+   const names=['fresher','commuter','don'];for(const name of names){const p=api.aiPolicies.createPolicy(name);assert(typeof p==='function'&&p.policyName===name,'Policy metadata missing for '+name);}
+  });
+  test('Named Fresher policy completes a legal turn through production transitions',()=>{
+   configure({seed:1201,players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
+   const r=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'fresher'});assert(r.status==='turn-complete','Fresher policy turn failed: '+r.status);
+  });
+  test('Named Commuter policy completes a legal turn through production transitions',()=>{
+   configure({seed:1202,players:[{id:'a',type:'medium',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'medium',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
+   const r=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'commuter'});assert(r.status==='turn-complete','Commuter policy turn failed: '+r.status);
+  });
+  test('Named Don policy completes a legal turn through production transitions',()=>{
+   configure({seed:1203,players:[{id:'a',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}]},{id:'b',type:'hard',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'rad_cam',visited:false}]}]});
+   const r=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'don'});assert(r.status==='turn-complete','Don policy turn failed: '+r.status);
+  });
+  test('AI policy decisions are deterministic for identical observations',()=>{
+   configure({seed:1204,players:[{id:'a',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}]},{id:'b',type:'hard',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'rad_cam',visited:false}]}]});
+   const snap=api.engineState.capture(),policy=api.aiPolicies.createPolicy('don'),view=api.gameSimulation.observation(snap),opts={moves:snap.fields.reachableMoves};
+   const a=policy('move',view,opts),b=policy('move',view,opts);assert(JSON.stringify(a)===JSON.stringify(b),'Don policy changed decision for identical input.');
+  });
+  test('AI policy observations never reveal opponent Souvenir station identifiers',()=>{
+   configure({players:[{id:'a',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'hard',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
+   const snap=api.engineState.capture(),view=api.gameSimulation.observation(snap,'a');assert(view.fields.players[0].souvenirs[0].stationId==='blackwells','Own objective hidden');assert(!('stationId' in view.fields.players[1].souvenirs[0]),'Opponent objective leaked');
+  });
+  test('Unknown named AI policies are rejected explicitly',()=>{
+   let threw=false;try{api.gameSimulation.runTurn(api.engineState.capture(),{policy:'not-a-policy'});}catch(e){threw=/Unknown Oxford policy/.test(e.message);}assert(threw,'Unknown policy was not rejected.');
+  });
+  test('Engine-state validation is exported for production adapters',()=>{
+   assert(typeof frame.contentWindow.OxfordEngineState.validate==='function','Engine-state validate() must be publicly exported.');
+   let rejected=false;try{frame.contentWindow.OxfordEngineState.validate({});}catch(_){rejected=true;}assert(rejected,'Invalid snapshots must be rejected by the exported validator.');
+  });
+  test('Legacy adapters expose the actual production Easy, Medium and Hard selectors',()=>{
+   for(const name of ['easy','medium','hard']){const p=api.legacyAI.createPolicy(name);assert(typeof p==='function'&&p.policyName==='legacy-'+name,'Missing production adapter '+name);}
+  });
+  test('Production AI snapshot adapter preserves state and hides opponent Souvenirs',()=>{
+   configure({seed:4401,phase:'SELECT_MOVE',players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'hard',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],reachableMoves:api.boardEngine.computeReachableMoves('sheldonian','green',3,false,[])});
+   const snap=api.engineState.capture(),before=api.engineState.serialize(snap),moves=snap.fields.reachableMoves;
+   const result=api.evaluateProductionAIMoveFromSnapshot(snap,moves,'easy','a');
+   assert(result.move&&moves.some(m=>m.stationId===result.move.stationId&&m.lineId===result.move.lineId),'Production selector returned an illegal move.');
+   assert(api.engineState.serialize(snap)===before,'Production adapter mutated its input snapshot.');
+  });
+  test('Production Easy and Medium adapters reproduce their actual tier selectors',()=>{
+   for(const type of ['easy','medium']){
+    configure({seed:4402,phase:'SELECT_MOVE',players:[{id:'a',type,stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}]},{id:'b',type:'hard',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'rad_cam',visited:false}]}],reachableMoves:api.boardEngine.computeReachableMoves('sheldonian','green',4,false,[])});
+    const snap=api.engineState.capture(),moves=snap.fields.reachableMoves;
+    const a=api.evaluateProductionAIMoveFromSnapshot(snap,moves,type,'a'),b=api.evaluateProductionAIMoveFromSnapshot(snap,moves,type,'a');
+    assert(JSON.stringify(a.move)===JSON.stringify(b.move),'Same snapshot and seed produced different '+type+' moves.');
+   }
+  });
+  test('Production Hard adapter uses the existing MCTS selector and isolated rollout stream',()=>{
+   configure({seed:4403,phase:'SELECT_MOVE',players:[{id:'a',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'rad_cam',visited:false}]}],reachableMoves:api.boardEngine.computeReachableMoves('sheldonian','green',3,false,[])});
+   const snap=api.engineState.capture(),moves=snap.fields.reachableMoves,a=api.evaluateProductionAIMoveFromSnapshot(snap,moves,'hard','a'),b=api.evaluateProductionAIMoveFromSnapshot(snap,moves,'hard','a');
+   assert(JSON.stringify(a.move)===JSON.stringify(b.move),'Hard MCTS adapter was not deterministic for an identical snapshot.');
+   assert(a.random.drawCounts.rollout>snap.random.drawCounts.rollout,'Hard selector did not consume its rollout stream.');
+  });
+  test('Game simulator can run a turn using the production Easy adapter',()=>{
+   configure({seed:4404,phase:'ROLL_DIE',players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'medium',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
+   const r=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-easy'});assert(r.status==='turn-complete','Production Easy adapter failed: '+r.status);
+  });
+  test('Production adapters cover blocker, interchange and Hazard decision classes',()=>{
+   const board=api.getBoard(), interchange=board.stations.find(st=>st.lines.length>1);
+   assert(interchange,'Board must contain an interchange for this adapter test.');
+   configure({seed:4410,phase:'SELECT_INTERCHANGE',players:[
+    {id:'a',type:'hard',stationId:interchange.id,currentLine:interchange.lines[0],souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}]},
+    {id:'b',type:'medium',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'rad_cam',visited:false}]}
+   ],blockers:['st_aldates']});
+   const snap=api.engineState.capture(), policy=api.legacyAI.createPolicy('hard'), obs=api.gameSimulation.observation(snap);
+   const decide=(kind,opts)=>policy(kind,obs,opts,snap);
+   const cases=[
+    ['blocker-source',{sources:['st_aldates']}],
+    ['blocker-destination',{from:'st_aldates',destinations:board.stations.map(st=>st.id)}],
+    ['interchange',{lines:interchange.lines}],
+    ['graduate-destination',{stations:board.stations.map(st=>st.id)}],
+    ['gds-branch',{branches:['gds_jericho','gds_south','gds_east']}],
+    ['gds-friend',{players:['b']}],
+    ['direct-friend',{players:['b']}],
+    ['direct-destination',{stations:board.stations.map(st=>st.id)}],
+    ['furthest-destination',{stations:['blackwells','bodleian']}]
+   ];
+   for(const [kind,opts] of cases){const result=decide(kind,opts);assert(result&&result.__oxfordDecision===true,`Missing production adapter for ${kind}.`);assert(result.value!==undefined&&result.value!==null,`Production ${kind} selector returned no decision.`);}
+   assert(api.engineState.serialize(snap)===api.engineState.serialize(api.engineState.capture()),'Decision adapters changed the live game state.');
+  });
+  test('Simulator uses production interchange and G&D Hazard selectors end-to-end',()=>{
+   const interchange=api.getBoard().stations.find(st=>st.lines.length>1);
+   configure({phase:'SELECT_INTERCHANGE',seed:4413,players:[{id:'a',type:'medium',stationId:interchange.id,currentLine:interchange.lines[0],souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],hazardDeck:Array.from({length:70},(_,i)=>({id:'safe'+i,title:'Test',effect:'MISS_TURN'}))});
+   const lineResult=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-medium'});
+   assert(lineResult.status==='turn-complete','Production interchange selector did not complete the turn: '+lineResult.status);
+   configure({phase:'HAZARD_RESOLUTION',seed:4414,players:[{id:'a',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],pendingHazard:{id:'gds',title:'G&D',effect:'GOTO_GDS_FRIEND'}});
+   const gdsResult=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-hard'});
+   assert(gdsResult.status==='turn-complete','Production G&D branch/friend selectors did not complete the turn: '+gdsResult.status);
+   assert(gdsResult.snapshot.fields.players.every(pl=>pl.stationId==='gds_jericho'||pl.stationId==='gds_south'||pl.stationId==='gds_east'),'G&D selection did not teleport both players to the chosen branch.');
+  });
+  test('Simulator uses the directing bot’s production Hazard destination selector',()=>{
+   configure({phase:'HAZARD_RESOLUTION',seed:4415,players:[{id:'target',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'friend',type:'medium',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],pendingHazard:{id:'ps',title:'Problem Sheet',effect:'DIRECT_ANYWHERE'}});
+   const result=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-hard'});
+   assert(result.status==='turn-complete','Production Problem Sheet selectors did not complete the turn: '+result.status);
+   assert(result.snapshot.fields.directSelection===null,'Problem Sheet selection was not cleared.');
+  });
+  test('Friendly AI direction choices do not inspect a human player’s hidden Souvenirs',()=>{
+   const choose=target=>{configure({seed:4412,players:[{id:'bot',type:'hard',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'human',type:'human',stationId:'westgate',currentLine:'blue',souvenirs:[{stationId:target,visited:false}]}]});return api.chooseAIDirectionForHumanForTest(0,1,12345);};
+   const first=choose('bodleian'),second=choose('mansfield');
+   assert(first===second,'Changing only the human’s hidden Souvenir destination changed the friendly AI decision.');
+  });
+  test('Production decision adapters preserve snapshot and isolate their random streams',()=>{
+   configure({seed:4411,phase:'MOVE_BLOCKER',players:[{id:'a',type:'medium',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'hard',stationId:'westgate',currentLine:'blue',souvenirs:[{stationId:'bodleian',visited:false}]}],blockers:['st_aldates']});
+   const snap=api.engineState.capture(),before=api.engineState.serialize(snap),policy=api.legacyAI.createPolicy('medium'),obs=api.gameSimulation.observation(snap);
+   const a=policy('blocker-destination',obs,{from:'st_aldates',destinations:api.getBoard().stations.map(st=>st.id)},snap);
+   const b=policy('blocker-destination',obs,{from:'st_aldates',destinations:api.getBoard().stations.map(st=>st.id)},snap);
+   assert(a.value===b.value,'Identical production decisions should be deterministic for the same snapshot and seed.');
+   assert(api.engineState.serialize(snap)===before,'Decision adapter mutated its input snapshot.');
+  });
+  test('Unknown legacy AI tiers are rejected explicitly',()=>{
+   let threw=false;try{api.legacyAI.createPolicy('super-hard');}catch(e){threw=/Unknown legacy Oxford AI tier/.test(e.message);}assert(threw,'Unknown production tier was accepted.');
+  });
+
+
  }
 
  async function run(which=null){
-  if(!api)return; $('run').disabled=true;$('rerun').disabled=true;$('status').textContent='Running tests…';
+  if(!api)return; $('run').disabled=true;$('run-all').disabled=true;$('rerun').disabled=true;$('status').textContent='Running tests…';
   $('results').innerHTML=''; const selected=which?lastResults.filter(r=>!r.pass).map(r=>r.test):tests;
   const results=[];
   for(const t of selected){let result={test:t,pass:false,message:''};try{const value=t.fn();if(value&&typeof value.then==='function'){const resolved=await value;if(typeof resolved==='string')result.message=resolved;}else if(typeof value==='string')result.message=value;result.pass=true;}catch(e){result.message=e?.message||String(e);}results.push(result);}
@@ -505,9 +1142,9 @@
   const pass=lastResults.filter(r=>r.pass).length,fail=lastResults.filter(r=>!r.pass).length;
   $('total').textContent=`${lastResults.length} tests`;$('passed').textContent=`${pass} passed`;$('failed').textContent=`${fail} failed`;
   $('status').textContent=fail?`${fail} test(s) failed. Details are listed below.`:`All ${pass} tests passed.`;
-  $('run').disabled=false;$('rerun').disabled=false;
+  $('run').disabled=false;$('run-all').disabled=false;$('rerun').disabled=false;$('download-failed').disabled=fail===0;
  }
- $('run').addEventListener('click',()=>{startDiagnostics();run();});$('rerun').addEventListener('click',()=>run('failed'));$('diagnostics').addEventListener('click',startDiagnostics);
+ $('run').addEventListener('click',()=>run());$('run-all').addEventListener('click',()=>{startDiagnostics();run();});$('rerun').addEventListener('click',()=>run('failed'));$('diagnostics').addEventListener('click',startDiagnostics);
  function updateGameProgress(p){
   const pct=Math.round((p.completed/p.total)*100);
   $('game-progress-fill').style.width=`${pct}%`;
@@ -519,7 +1156,7 @@
  async function startDiagnostics(){
   if(diagnosticsRunning)return;
   diagnosticsRequested=true;
-  if(!diagApi){$('diag-status').textContent='Pending — waiting for the separate diagnostics game instance to load.';return;}
+  if(!diagApi){$('diag-status').textContent='Pending — loading the separate diagnostics game instance.';if(!diagFrame.dataset.requestedLoad){diagFrame.dataset.requestedLoad='1';diagFrame.src=diagFrame.dataset.src;}return;}
   diagnosticsRunning=true;diagnosticsReport=null;$('download-ai').disabled=true;$('diagnostics').disabled=true;$('game-progress-fill').style.width='0%';$('game-progress-track').setAttribute('aria-valuenow','0');$('game-progress-count').textContent='0 / 360 games';$('game-progress-percent').textContent='0%';$('game-progress-detail').textContent='Preparing controlled comparisons…';
   $('diag-status').textContent='Pending — diagnostics are running in the background…';$('diag-detail').textContent='The regression test runner is independent and can finish or report failures while this continues.';
   // Yield to the browser so the Pending state is painted before the simulations begin.
@@ -623,6 +1260,6 @@
   }catch(e){$('diag-status').textContent='Failed — diagnostics did not complete.';$('diag-detail').textContent=e?.message||String(e);$('game-progress-detail').textContent='Stopped before completion. Check the error above; completed-game count is retained.';}
   finally{diagnosticsRunning=false;$('diagnostics').disabled=false;}
  }
- $('clear').addEventListener('click',()=>{lastResults=[];$('results').innerHTML='';$('total').textContent='0 tests';$('passed').textContent='0 passed';$('failed').textContent='0 failed';$('status').textContent='Results cleared.';});
+ $('clear').addEventListener('click',()=>{lastResults=[];$('results').innerHTML='';$('total').textContent='0 tests';$('passed').textContent='0 passed';$('failed').textContent='0 failed';$('download-failed').disabled=true;$('status').textContent='Results cleared.';});
 })();
 </script></body></html>
