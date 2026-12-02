@@ -291,21 +291,43 @@
       else {
         const startLines = lineId ? [lineId] : Array.from(src.lines);
         const dist = new Map(), pq = [];
-        startLines.forEach(l => { const k = `${fromId}@${l}`; dist.set(k, 0); pq.push({ k, c: 0 }); });
+        // Binary min-heap avoids repeatedly sorting/shifting the whole frontier.
+        // This path is used heavily by Hard AI rollouts when blockers are present.
+        const push = item => {
+          let i = pq.length; pq.push(item);
+          while (i > 0) { const parent = (i - 1) >> 1; if (pq[parent].c <= item.c) break; pq[i] = pq[parent]; i = parent; }
+          pq[i] = item;
+        };
+        const pop = () => {
+          const first = pq[0], last = pq.pop();
+          if (pq.length) {
+            let i = 0;
+            while (true) {
+              const left = i * 2 + 1, right = left + 1;
+              if (left >= pq.length) break;
+              let child = left;
+              if (right < pq.length && pq[right].c < pq[left].c) child = right;
+              if (pq[child].c >= last.c) break;
+              pq[i] = pq[child]; i = child;
+            }
+            pq[i] = last;
+          }
+          return first;
+        };
+        startLines.forEach(l => { const k = `${fromId}@${l}`; dist.set(k, 0); push({ k, c: 0 }); });
         let found = false;
         while (pq.length) {
-          pq.sort((a, b) => a.c - b.c);
-          const { k, c } = pq.shift();
+          const { k, c } = pop();
           if (c > (dist.get(k) ?? Infinity)) continue;
           const [sid, lid] = k.split('@');
           if (sid === toId) { result = c; found = true; break; }
           (ADJACENCY[lid]?.get(sid) || new Set()).forEach(nid => {
             const stepCost = 1 + (blockerSet.has(nid) ? BLOCKER_DETOUR_COST : 0), nk = `${nid}@${lid}`;
-            if (c + stepCost < (dist.get(nk) ?? Infinity)) { dist.set(nk, c + stepCost); pq.push({ k: nk, c: c + stepCost }); }
+            if (c + stepCost < (dist.get(nk) ?? Infinity)) { dist.set(nk, c + stepCost); push({ k: nk, c: c + stepCost }); }
           });
           const stObj = STATION_MAP.get(sid);
           if (stObj && stObj.lines.size > 1) stObj.lines.forEach(ol => {
-            if (ol !== lid) { const nk = `${sid}@${ol}`; if (c + SWITCH_PENALTY < (dist.get(nk) ?? Infinity)) { dist.set(nk, c + SWITCH_PENALTY); pq.push({ k: nk, c: c + SWITCH_PENALTY }); } }
+            if (ol !== lid) { const nk = `${sid}@${ol}`; if (c + SWITCH_PENALTY < (dist.get(nk) ?? Infinity)) { dist.set(nk, c + SWITCH_PENALTY); push({ k: nk, c: c + SWITCH_PENALTY }); } }
           });
         }
         if (!found) result = graphDist(fromId, toId, lineId) + BLOCKER_DETOUR_COST;
@@ -364,6 +386,45 @@
     return { stations, distance: maxDistance };
   }
 
+  // A player away from an interchange may be unable to reach either next
+  // interchange without crossing a blocker. Such a position is six-dependent:
+  // ordinary rolls can move within the corridor, but cannot escape it.
+  function blockerEntrapmentStatus(stationId, lineId, blockerSet) {
+    if (blockerSet == null) throw new TypeError('blockerSet must be supplied explicitly');
+    const here = STATION_MAP.get(stationId), adj = ADJACENCY[lineId];
+    if (!here || !adj || !adj.has(stationId)) return { status: 'unknown', directions: [] };
+    if (here.lines.size > 1) return { status: 'at-interchange', directions: [] };
+    const neighbours = [...(adj.get(stationId) || [])];
+    if (neighbours.length < 2) return { status: 'single-exit', directions: [] };
+    const directions = neighbours.map(first => {
+      const queue = [{ id: first, previous: stationId, blocked: blockerSet.has(first), distance: 1 }];
+      const seen = new Set(); let found = false, clearPath = false, nearestDistance = Infinity;
+      for (let i = 0; i < queue.length; i++) {
+        const node = queue[i], key = `${node.id}|${node.blocked}`;
+        if (seen.has(key)) continue; seen.add(key);
+        const station = STATION_MAP.get(node.id);
+        if (station && station.lines.size > 1) {
+          found = true; nearestDistance = Math.min(nearestDistance, node.distance);
+          if (!node.blocked) clearPath = true;
+          continue; // the first interchange is the boundary of this direction
+        }
+        for (const next of (adj.get(node.id) || [])) {
+          if (next === node.previous) continue;
+          queue.push({ id: next, previous: node.id, blocked: node.blocked || blockerSet.has(next), distance: node.distance + 1 });
+        }
+      }
+      return { status: !found ? 'no-interchange' : clearPath ? 'open' : 'blocked', nearestInterchangeDistance: Number.isFinite(nearestDistance) ? nearestDistance : null };
+    });
+    const blockedCount = directions.filter(x => x.status === 'blocked').length;
+    const openCount = directions.filter(x => x.status === 'open').length;
+    const hasBlocked = blockedCount > 0;
+    const status = directions.length >= 2 && hasBlocked && openCount === 0
+      ? 'six-dependent'
+      : hasBlocked ? 'partially-constrained' : 'free';
+    return { status, directions };
+  }
+
+
   function isLegalBlockerDestination(stationId, blockerSet, occupiedSet, reservedStationId = null) {
     if (blockerSet == null || occupiedSet == null) throw new TypeError('blockerSet and occupiedSet must be supplied explicitly');
     return STATION_MAP.has(stationId) && stationId !== 'sheldonian' && stationId !== reservedStationId &&
@@ -373,6 +434,6 @@
   root.OxfordBoardData = Object.freeze({
     LINES, STATIONS, LINE_ROUTES, STATION_MAP, ADJACENCY, SOUVENIR_POOL, APSP,
     SWITCH_PENALTY, BLOCKER_DETOUR_COST,
-    graphDist, blockerAwareDist, computeReachableMoves, furthestStationsOnLine, isLegalBlockerDestination
+    graphDist, blockerAwareDist, computeReachableMoves, furthestStationsOnLine, blockerEntrapmentStatus, isLegalBlockerDestination
   });
 })(window);

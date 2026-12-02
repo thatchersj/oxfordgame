@@ -4,20 +4,20 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The Oxford Game — Test Runner</title>
 <style>
-:root{color-scheme:light}*{box-sizing:border-box}body{font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;background:#f3f5f8;color:#172033}.wrap{max-width:900px;margin:0 auto;padding:24px 16px 48px}h1{font-size:1.6rem;margin:0 0 6px}.muted{color:#5d6879}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}button{border:0;border-radius:8px;background:#002147;color:white;padding:11px 16px;font-weight:650;cursor:pointer}button.secondary{background:#e2e8f0;color:#172033}button:disabled{opacity:.5;cursor:wait}.panel{background:white;border:1px solid #dce2ea;border-radius:12px;padding:16px;margin:14px 0}.summary{display:flex;gap:18px;flex-wrap:wrap;font-weight:700}.result{padding:11px 0;border-top:1px solid #e8edf2}.pass{color:#087443}.fail{color:#b42318}.tag{font-size:12px;font-weight:800;letter-spacing:.04em;margin-right:8px}.detail{color:#596579;font-size:13px;margin:3px 0 0 27px}#game-frame{position:absolute;width:1px;height:1px;left:-10000px;border:0}#status{padding:10px 12px;background:#e8eef6;border-radius:8px;color:#24364d}.progress-track{height:14px;background:#e5eaf1;border-radius:999px;overflow:hidden;margin:12px 0 7px}.progress-fill{height:100%;width:0;background:#16734b;transition:width .18s ease}.progress-meta{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:700}.progress-sub{font-size:12px;color:#5d6879;margin-top:5px}.foot{font-size:13px;color:#5d6879}
+:root{color-scheme:light}*{box-sizing:border-box}body{font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;background:#f3f5f8;color:#172033}.wrap{max-width:900px;margin:0 auto;padding:24px 16px 48px}h1{font-size:1.6rem;margin:0 0 6px}.muted{color:#5d6879}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}button{border:0;border-radius:8px;background:#002147;color:white;padding:11px 16px;font-weight:650;cursor:pointer}button.secondary{background:#e2e8f0;color:#172033}button:disabled{opacity:.5;cursor:wait}select{border:1px solid #cbd5e1;border-radius:8px;padding:8px;background:white;color:#172033}.panel{background:white;border:1px solid #dce2ea;border-radius:12px;padding:16px;margin:14px 0}.summary{display:flex;gap:18px;flex-wrap:wrap;font-weight:700}.result{padding:11px 0;border-top:1px solid #e8edf2}.pass{color:#087443}.fail{color:#b42318}.tag{font-size:12px;font-weight:800;letter-spacing:.04em;margin-right:8px}.detail{color:#596579;font-size:13px;margin:3px 0 0 27px}#game-frame{position:absolute;width:1px;height:1px;left:-10000px;border:0}#status{padding:10px 12px;background:#e8eef6;border-radius:8px;color:#24364d}.progress-track{height:14px;background:#e5eaf1;border-radius:999px;overflow:hidden;margin:12px 0 7px}.progress-fill{height:100%;width:0;background:#16734b;transition:width .18s ease}.progress-meta{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:700}.progress-sub{font-size:12px;color:#5d6879;margin-top:5px}.foot{font-size:13px;color:#5d6879}
 </style></head>
 <body><main class="wrap">
 <h1>The Oxford Game — Automated Test Runner</h1>
 <div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules and turn flow. AI diagnostics run independently in a separate game instance. It does not start or alter a normal game.</div>
-<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="download-failed" class="secondary" disabled>Export failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
-<div id="status">Loading the game’s test interface…</div><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
+<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="copy-failed" class="secondary" disabled>Copy failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button><label for="tournament-seeds" class="foot">Independent seeds</label><select id="tournament-seeds" aria-label="Independent tournament seeds"><option value="1">1 seed · 210 games</option><option value="2">2 seeds · 420 games</option><option value="3">3 seeds · 630 games</option></select><button id="tournament" class="secondary" disabled>Run matched AI tournament</button><button id="download-tournament" class="secondary" disabled>Export tournament results</button></div>
+<div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 210 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Compares production Easy/Medium/Hard and experimental Fresher/Commuter/Don/Route Planner in full three-player games, with six legal initial blockers.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.1"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.2"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.2"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
- let api=null, diagApi=null, tests=[], lastResults=[], diagnosticsReport=null, diagnosticsRunning=false, diagnosticsRequested=false;
+ let api=null, diagApi=null, tests=[], lastResults=[], diagnosticsReport=null, diagnosticsRunning=false, diagnosticsRequested=false, tournamentReport=null, tournamentRunning=false;
  const assert=(condition,message)=>{if(!condition)throw new Error(message)};
  // The game runs in a same-origin iframe: its Set objects belong to a different JS realm.
  // Use the intrinsic brand rather than parent-realm instanceof.
@@ -27,7 +27,7 @@
 
  frame.addEventListener('load',()=>{
    try { api=frame.contentWindow.OxfordGameTest; if(!api)throw new Error('Test interface not found. Check that index.html is the paired game build.');
-     $('status').textContent=`Game test interface ready (${api.version}).`; defineTests(); $('run').disabled=false; $('run-all').disabled=false; $('rerun').disabled=false; $('diagnostics').disabled=false; if(new URLSearchParams(location.search).get('run')==='1') run();
+     $('status').textContent=`Game test interface ready (${api.version}).`; defineTests(); $('tournament').disabled=false; $('run').disabled=false; $('run-all').disabled=false; $('rerun').disabled=false; $('diagnostics').disabled=false; if(new URLSearchParams(location.search).get('run')==='1') run();
    } catch(e){$('status').textContent='Could not connect to the game: '+e.message;}
  });
  $('run').disabled=true; $('run-all').disabled=true; $('rerun').disabled=true; $('diagnostics').disabled=true;
@@ -55,18 +55,65 @@
      $('status').textContent='Test report copied. Paste it into your ChatGPT conversation.';
    } catch(e) { $('status').textContent='Could not copy automatically: '+e.message+' — select and copy the results manually.'; }
  });
- $('download-failed').addEventListener('click',()=>{
+ $('copy-failed').addEventListener('click',async()=>{
    const failures=lastResults.filter(r=>!r.pass);
-   if(!failures.length){$('status').textContent='There are no failed tests to export.';return;}
-   const report={suite:'The Oxford Game — failed regression tests only',gameBuild:api?.version||'unknown',createdAt:new Date().toISOString(),browser:navigator.userAgent,totalFailed:failures.length,failures:failures.map(r=>({test:r.test.name,error:r.message||'No error detail supplied'}))};
-   const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
-   a.href=url;a.download='oxford-game-failed-tests-only.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+   if(!failures.length){$('status').textContent='There are no failed tests to copy.';return;}
+   const report=[
+     'THE OXFORD GAME — FAILED TESTS ONLY',
+     `Game build: ${api?.version||'unknown'}`,
+     `Timestamp: ${new Date().toISOString()}`,
+     `Browser: ${navigator.userAgent}`,
+     `Failures: ${failures.length}`,
+     '',
+     ...failures.map(r=>`FAIL ${r.test.name}\n  ${r.message||'No error detail supplied'}`)
+   ].join('\n');
+   try {
+     if(navigator.clipboard?.writeText) await navigator.clipboard.writeText(report);
+     else {
+       const area=document.createElement('textarea');area.value=report;area.style.position='fixed';area.style.opacity='1';area.style.left='8px';area.style.top='8px';area.style.width='95%';area.style.height='40vh';
+       document.body.append(area);area.focus();area.select();
+       const ok=document.execCommand('copy');
+       if(!ok){$('status').textContent='Clipboard access was blocked. The failed-test report is selected below; tap Copy.';return;}
+       area.remove();
+     }
+     $('status').textContent=`Copied ${failures.length} failed test(s) only. Paste them into your ChatGPT conversation.`;
+   } catch(e) {
+     const area=document.createElement('textarea');area.value=report;area.style.position='fixed';area.style.left='8px';area.style.top='8px';area.style.width='95%';area.style.height='40vh';document.body.append(area);area.focus();area.select();
+     $('status').textContent='Automatic clipboard copy was blocked. The failed-test report is selected; tap Copy and paste it into ChatGPT.';
+   }
  });
  $('download-ai').addEventListener('click',()=>{
    if(!diagnosticsReport){$('diag-status').textContent='Pending — the full report is not ready yet.';return;}
    const blob=new Blob([JSON.stringify(diagnosticsReport,null,2)],{type:'application/json'});
    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-phase11-fully-crossed-ai-diagnostics.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
  });
+ $('tournament').addEventListener('click',runTournament);
+ $('download-tournament').addEventListener('click',()=>{if(!tournamentReport)return;const blob=new Blob([JSON.stringify(tournamentReport,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-milestone-3.5-ai-tournament.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);});
+ async function runTournament(){
+  if(tournamentRunning)return;tournamentRunning=true;tournamentReport=null;$('tournament').disabled=true;$('tournament-status').textContent='Running matched full-game simulations…';
+  try{
+   const board=api.getBoard(),B=api.boardEngine,R=api.random,sim=frame.contentWindow.OxfordTournamentBenchmark;
+   const seedPool=[20321202,20321203,20321204],seedCount=Number($('tournament-seeds').value)||3,seeds=seedPool.slice(0,Math.max(1,Math.min(3,seedCount))),schedule=sim.buildSchedule(seeds);
+   $('tournament-count').textContent=`0 / ${schedule.length} games`;$('tournament-pct').textContent='0%';$('tournament-fill').style.width='0%';
+   const deck=[];board.hazardCards.forEach(c=>{for(let i=0;i<c.count;i++)deck.push({id:c.id,title:c.id,desc:'',effect:c.effect});});
+   const createSnapshot=row=>{
+    const rng=R.createStreams(row.seed*1009+Number(row.matchId.split('-').slice(1).join(''))),ids=board.stations.map(s=>s.id).filter(id=>id!=='sheldonian');
+    for(let i=ids.length-1;i>0;i--){const j=rng.get('benchmark').nextInt(i+1);[ids[i],ids[j]]=[ids[j],ids[i]];}
+    const cards=deck.map(c=>({...c}));for(let i=cards.length-1;i>0;i--){const j=rng.get('hazard').nextInt(i+1);[cards[i],cards[j]]=[cards[j],cards[i]];}
+    // The live game starts with two blockers per player. Use a shared seeded
+    // layout per matched group so seat permutations differ only by strategy.
+    const initialBlockers=sim.initialBlockerLayout(board.stations.map(st=>st.id),6,rng.get('benchmark'));
+    api.configure({seed:row.seed*1009+Number(row.matchId.split('-').slice(1).join('')),players:row.strategies.map((strategy,i)=>({id:`p${i+1}`,name:strategy,type:strategy.startsWith('legacy-')?strategy.slice(7):strategy,stationId:'sheldonian',currentLine:null,souvenirs:ids.slice(i*6,i*6+6).map(stationId=>({stationId,visited:false}))})),hazardDeck:cards,blockers:initialBlockers,initialBlockersLeft:[0,0,0]});
+    return api.engineState.capture();
+   };
+   tournamentReport=await sim.runBatch(schedule,createSnapshot,{maxTurns:360,maxTransitions:12000,batchSize:1,onProgress:p=>{
+    const pct=Math.round(p.completed/p.total*100);$('tournament-count').textContent=`${p.completed} / ${p.total} games`;$('tournament-pct').textContent=pct+'%';$('tournament-fill').style.width=pct+'%';$('tournament-status').textContent=`Completed ${p.completed} of ${p.total}`;
+   }});
+   $('download-tournament').disabled=false;$('tournament-status').textContent='Tournament complete';
+   $('tournament-summary').textContent=Object.entries(tournamentReport.summary.strategies).map(([name,x])=>`${name}: ${x.wins} wins / ${x.games} seats, ${x.averageSouvenirs.toFixed(2)} average Souvenirs, ${x.decisionTiming.count} decisions (mean ${x.decisionTiming.averageMs.toFixed(3)} ms, p95 ${x.decisionTiming.p95Ms.toFixed(3)} ms)`).join(' · ')+` · ${tournamentReport.summary.stalledGames}/${tournamentReport.summary.totalGames} stalled games.`;
+  }catch(e){$('tournament-status').textContent='Tournament stopped: '+e.message;}
+  finally{tournamentRunning=false;$('tournament').disabled=false;}
+ }
  function defineTests(){
   const board=api.getBoard();
   const engine=api.boardEngine;
@@ -179,6 +226,60 @@
    assert(!engine.isLegalBlockerDestination('st_antony',blockers,occupied),'Unknown station must remain illegal.');
    assert(!engine.isLegalBlockerDestination('st_antonys',blockers,occupied,'st_antonys'),'Reserved station must remain illegal.');
    assert(engine.isLegalBlockerDestination('st_antonys',blockers,occupied),'Unoccupied station must remain legal.');
+  });
+  test('Blockers on both sides of a non-interchange create six-dependent entrapment',()=>{
+   const B=frame.contentWindow.OxfordBoardData;
+   const result=B.blockerEntrapmentStatus('st_hughs','black',new Set(['st_antonys','park_town']));
+   assert(result.status==='six-dependent','Expected six-dependent entrapment when both routes to the next interchange are blocked.');
+   assert(result.directions.length===2&&result.directions.every(x=>x.status==='blocked'),'Both directional routes should be blocked before their next interchange.');
+  });
+  test('A blocker on only one side is constrained, not trapped',()=>{
+   const B=frame.contentWindow.OxfordBoardData;
+   const result=B.blockerEntrapmentStatus('st_hughs','black',new Set(['st_marg_w']));
+   assert(result.status==='partially-constrained','A clear route to an interchange should prevent an entrapment classification.');
+   assert(result.directions.some(x=>x.status==='open')&&result.directions.some(x=>x.status==='blocked'),'Expected one open and one blocked direction.');
+  });
+  test('Blocker entrapment is cleared when blockers are removed and ignored at interchanges',()=>{
+   const B=frame.contentWindow.OxfordBoardData;
+   assert(B.blockerEntrapmentStatus('st_hughs','black',new Set()).status==='free','Unblocked corridor should be free.');
+   assert(B.blockerEntrapmentStatus('green_templeton','black',new Set(['st_marg_w'])).status==='at-interchange','Interchange should not be classified as trapped.');
+  });
+  test('Tournament progress diagnostics separate six-dependent movement from AI progress',()=>{
+   const bench=frame.contentWindow.OxfordTournamentBenchmark;
+   const fake={status:'turn-limit',snapshot:{fields:{players:[{id:'p1',startStationId:'st_hughs'}]}},trace:[
+    {action:'resolve-hazard',turn:4,hazardEffect:'MOVE_ALL_BLOCKERS',hazardActorId:'p1',outcome:{type:'blocker-relocation-required',count:6}},
+    {action:'move',turn:4,outcome:{playerId:'p1',stationId:'st_hughs'},movement:{playerId:'p1',before:{objectiveDistance:8},after:{objectiveDistance:7,entrapment:'six-dependent',blockedObjectives:2,remainingObjectives:3,reachableObjectives:1}}}
+   ]};
+   const row=bench.diagnose(fake,{p1:'don'}).players[0];
+   assert(row.objectiveProgress.improved===1&&row.objectiveProgress.worsened===0,'Objective progress delta was not classified correctly.');
+   assert(row.blockerConstraint.sixDependentMoves===1&&row.blockerConstraint.moveAllBlockerHazards===1&&row.blockerConstraint.sixDependentAtNextMoveAfterMoveAll===1,'Blocker entrapment or MOVE_ALL_BLOCKERS was not recorded.');
+   assert(row.blockerConstraint.blockedObjectiveObservations===2&&row.blockerConstraint.observationsWithNoReachableObjective===0,'Blocked objective reachability metrics were not recorded.');
+   assert(!JSON.stringify(row).includes('stationId'),'Diagnostic summary must not expose Souvenir target station IDs.');
+  });
+  test('Tournament initial blocker layout models two blockers per player and permits Souvenir stations',()=>{
+   const sim=frame.contentWindow.OxfordTournamentBenchmark,rng=frame.contentWindow.OxfordRandom.createStreams(991).get('benchmark');
+   const ids=['sheldonian','blackwells','carfax','bodleian','westgate','rad_cam','st_aldates','jericho_health'];
+   const first=sim.initialBlockerLayout(ids,6,rng),second=sim.initialBlockerLayout(ids,6,frame.contentWindow.OxfordRandom.createStreams(991).get('benchmark'));
+   assert(first.length===6&&new Set(first).size===6,'Tournament did not create six unique initial blockers.');
+   assert(!first.includes('sheldonian'),'Sheldonian must never receive an initial blocker.');
+   assert(JSON.stringify(first)===JSON.stringify(second),'Initial blocker layout is not deterministic for a fixed seed.');
+   assert(sim.initialBlockerLayout(['sheldonian','blackwells'],1)[0]==='blackwells','Souvenir destinations must remain eligible for blockers.');
+  });
+  test('Hard AI search budget falls back to a legal deterministic move',()=>{
+   const api=frame.contentWindow.OxfordGameTest,B=frame.contentWindow.OxfordBoardData;
+   configure({players:[{id:'p1',name:'Hard',type:'hard',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]}],blockers:['carfax']});
+   const snapshot=api.engineState.capture(),moves=B.computeReachableMoves('sheldonian','green',4,false,new Set(['carfax']));
+   const result=api.evaluateProductionAIMoveFromSnapshot(snapshot,moves,'hard','p1',0);
+   assert(!!result.move&&moves.some(m=>m.stationId===result.move.stationId&&m.lineId===result.move.lineId),'Budget fallback did not return a legal move.');
+   assert(result.searchDiagnostics?.budgetExceeded&&result.searchDiagnostics?.fallbackUsed&&result.searchDiagnostics.budgetMs===0,'Hard AI did not report its budget fallback.');
+  });
+  test('MOVE_ALL_BLOCKERS hazard effect is captured before hazard resolution',()=>{
+   const api=frame.contentWindow.OxfordGameTest,G=frame.contentWindow.OxfordGameSimulation;
+   configure({phase:'HAZARD_RESOLUTION',players:[{id:'a',name:'Actor',type:'easy',stationId:'sheldonian',souvenirs:[]},{id:'b',name:'Other',type:'easy',stationId:'carfax',souvenirs:[]}],blockers:['st_aldates','westgate'],pendingHazard:{id:'move-all-test',title:'Test',effect:'MOVE_ALL_BLOCKERS'}});
+   const snapshot=api.engineState.capture();
+   const result=G.runTurn(snapshot,{policy:'fresher',maxTransitions:100});
+   const event=result.trace.find(x=>x.action==='resolve-hazard');
+   assert(!!event&&event.hazardEffect==='MOVE_ALL_BLOCKERS'&&event.hazardActorId==='a','Hazard trace omitted the actual card effect or acting player.');
   });
   test('Pure board functions require explicit blocker inputs',()=>{
    let movementRejected=false,distanceRejected=false;
@@ -980,6 +1081,17 @@
    assert(result.status==='turn-complete','Blocker continuation did not complete.');
    assert(!result.snapshot.fields.blockers.has('carfax'),'Original blocker was not relocated.');
   });
+  test('Production Medium adapter relocates a reopened teleport blocker that is no longer on the board',()=>{
+   configure({seed:4405,phase:'MOVE_BLOCKER',players:[{id:'a',type:'medium',stationId:'bodleian',currentLine:null,souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'rad_cam',visited:false}]}],blockers:[],blockerActorId:'a',blockerMovesLeft:1,blockerSequence:{id:1,actorId:'a',source:'teleport arrival',remaining:1,pendingBlockers:['bodleian'],reopened:true,sourceStations:['bodleian'],currentFrom:null,movedPairs:[]},pendingArrival:{playerId:'a',stationId:'bodleian',teleport:true},blockerForbiddenStationId:'bodleian'});
+   const helperValue=api.legacyAI.selectBlockerSource({reopened:true,pendingBlockers:['bodleian']},['bodleian'],new Set(),()=>null);
+   assert(helperValue==='bodleian','Shared blocker-source selector discarded a reopened source absent from the board.');
+   const snap=api.engineState.capture(),policy=api.legacyAI.createPolicy('medium'),obs=api.gameSimulation.observation(snap);
+   const decision=policy('blocker-source',obs,{sources:['bodleian']},snap);
+   assert(decision&&decision.__oxfordDecision&&decision.value==='bodleian','Reopened blocker was incorrectly filtered out as absent from the board.');
+   const result=api.gameSimulation.runTurn(snap,{policy:'legacy-medium'});
+   assert(result.status==='turn-complete','Medium policy failed to complete reopened blocker relocation: '+result.status);
+   assert(result.snapshot.fields.blockers.size===1&&!result.snapshot.fields.blockers.has('bodleian'),'Reopened blocker was not relocated to a legal new station.');
+  });
   test('Policy runner resolves a choice-based Graduate Hazard without inventing a game rule',()=>{
    configure({phase:'HAZARD_RESOLUTION',players:[{id:0,type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],pendingHazard:{id:'g',title:'Graduate',effect:'GOTO_ANYWHERE'}});
    const result=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-easy'});
@@ -1015,7 +1127,7 @@
    assert(result.status==='transition-limit'&&result.transitions===1,'Transition safety limit was not enforced.');
   });
   test('AI policy library exposes three named deterministic policies',()=>{
-   const names=['fresher','commuter','don'];for(const name of names){const p=api.aiPolicies.createPolicy(name);assert(typeof p==='function'&&p.policyName===name,'Policy metadata missing for '+name);}
+   const names=['fresher','commuter','don','route-planner'];for(const name of names){const p=api.aiPolicies.createPolicy(name);assert(typeof p==='function'&&p.policyName===name,'Policy metadata missing for '+name);}
   });
   test('Named Fresher policy completes a legal turn through production transitions',()=>{
    configure({seed:1201,players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}]});
@@ -1122,9 +1234,44 @@
    const snap=api.engineState.capture(),before=api.engineState.serialize(snap),policy=api.legacyAI.createPolicy('medium'),obs=api.gameSimulation.observation(snap);
    const a=policy('blocker-destination',obs,{from:'st_aldates',destinations:api.getBoard().stations.map(st=>st.id)},snap);
    const b=policy('blocker-destination',obs,{from:'st_aldates',destinations:api.getBoard().stations.map(st=>st.id)},snap);
+   assert(a&&b&&a.__oxfordDecision&&b.__oxfordDecision,'Blocker destination adapter did not return a wrapped decision.');
    assert(a.value===b.value,'Identical production decisions should be deterministic for the same snapshot and seed.');
+   assert(a.random&&b.random,'Production decision adapter did not return its isolated RNG continuation.');
    assert(api.engineState.serialize(snap)===before,'Decision adapter mutated its input snapshot.');
   });
+  test('Route Planner computes the globally cheapest objective order including the Sheldonian return',()=>{
+   const p=api.aiPolicies.planRoute('start',['a','b','c'],(x,y)=>({ 'start|a':2,'start|b':1,'start|c':5,'a|b':2,'a|c':2,'b|a':2,'b|c':1,'c|a':2,'c|b':1,'a|sheldonian':4,'b|sheldonian':3,'c|sheldonian':1 }[x+'|'+y]??99));
+   assert(p.order.join(',')==='a,b,c','Route planner failed to choose the minimum full-tour ordering: '+p.order.join(','));
+   assert(p.cost===6,'Route planner omitted part of the final return cost: '+p.cost);
+  });
+  test('Route Planner selects only legal supplied moves and uses the observing player objectives',()=>{
+   const snap=api.engineState.capture(),view=api.gameSimulation.observation(snap),policy=api.aiPolicies.createPolicy('route-planner'),moves=api.boardEngine.computeReachableMoves('sheldonian','green',4,false,snap.fields.blockers);
+   const choice=policy('move',view,{moves},snap);
+   assert(moves.some(m=>m.stationId===choice.stationId&&m.steps===choice.steps),'Route Planner returned a move outside the legal option set.');
+   assert(view.fields.players.filter(x=>x.id!==view.fields.players[view.fields.currentIdx].id).every(x=>x.souvenirs.every(y=>!('stationId'in y))),'Route Planner observation exposed an opponent target.');
+  });
+  test('Route Planner interchange choice minimises the complete remaining tour',()=>{
+   const snap=api.engineState.capture(),view=api.gameSimulation.observation(snap),p=view.fields.players[view.fields.currentIdx];
+   p.stationId='carfax';p.currentLine='green';p.souvenirs=[{stationId:'westgate',visited:false},{stationId:'magdalen',visited:false},{stationId:'st_hughs',visited:false}];
+   const lines=api.getBoard().stations.find(x=>x.id==='carfax').lines,policy=api.aiPolicies.createPolicy('route-planner');
+   const costs=lines.map(line=>({line,cost:api.aiPolicies.routePlanFrom(view,'carfax',p.souvenirs.map(x=>x.stationId),line).cost})).sort((a,b)=>a.cost-b.cost||a.line.localeCompare(b.line));
+   const chosen=policy('interchange',view,{lines});
+   assert(chosen===costs[0].line,'Interchange choice did not follow the minimum complete-tour cost.');
+  });
+  test('Route Planner special destinations optimise the full remaining tour, not the nearest target',()=>{
+   const snap=api.engineState.capture(),view=api.gameSimulation.observation(snap),p=view.fields.players[view.fields.currentIdx];
+   p.stationId='carfax';p.souvenirs=[{stationId:'westgate',visited:false},{stationId:'magdalen',visited:false},{stationId:'st_hughs',visited:false}];
+   const stations=api.getBoard().stations.map(x=>x.id),policy=api.aiPolicies.createPolicy('route-planner');
+   const expected=stations.map(id=>({id,cost:api.aiPolicies.routeCostFrom(view,id,p.souvenirs.map(x=>x.stationId)).plan.cost,hit:p.souvenirs.some(x=>x.stationId===id)})).sort((a,b)=>a.cost-b.cost||(a.hit===b.hit?a.id.localeCompare(b.id):a.hit?-1:1))[0].id;
+   const chosen=policy('graduate-destination',view,{stations});
+   assert(chosen===expected,'Graduate destination did not minimise the complete remaining tour.');
+  });
+  test('Tournament schedule covers all 35 three-strategy matchups and six seat orders',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const rows=t.buildSchedule([7]);assert(rows.length===210,'Expected 210 matched games, got '+rows.length);assert(new Set(rows.map(x=>x.strategies.join('|'))).size===210,'Seat permutations are missing or duplicated.');});
+  test('Tournament aggregation keeps incomplete games separate from wins',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const a=t.aggregate([{status:'turn-limit',winner:'p1',turns:12,gameRuntimeMs:4,players:[{id:'p1',strategy:'legacy-easy',finished:true,souvenirsCollected:6},{id:'p2',strategy:'don',finished:false,souvenirsCollected:4}]}]);assert(a.strategies['legacy-easy'].wins===1&&a.strategies.don.wins===0&&a.strategies.don.incomplete===1&&a.gameStatuses['turn-limit']===1,'Tournament result classification is incorrect.');});
+  test('Tournament schedule creates independent matched seed batches',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,a=t.buildSchedule([7]),b=t.buildSchedule([7,8,9]);assert(a.length===210&&b.length===630,'Seed batches have the wrong game count.');assert(new Set(b.map(x=>x.seed)).size===3,'Independent seed labels were not retained.');assert(b.filter(x=>x.seed===8).length===210,'Each seed must contain one complete matched schedule.');});
+  test('Decision timing summary reports count, mean, median and p95',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,m=t.decisionSummary([1,2,3,4,100]);assert(m.count===5&&m.averageMs===22&&m.medianMs===3&&m.p95Ms===100,'Decision timing statistics are incorrect.');});
+  test('Tournament aggregation attributes decision time only to the deciding strategy',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,g={winner:'p1',turns:5,gameRuntimeMs:900,decisionTiming:[{strategy:'fresher',decisionType:'move',elapsedMs:2},{strategy:'don',decisionType:'interchange',elapsedMs:4},{strategy:'legacy-hard',decisionType:'move',elapsedMs:1200,metadata:{fallbackUsed:true}}],players:[{id:'p1',strategy:'fresher',finished:true,souvenirsCollected:6},{id:'p2',strategy:'don',finished:false,souvenirsCollected:2}]},a=t.aggregate([g]);assert(a.strategies.fresher.decisionTiming.totalMs===2&&a.strategies.don.decisionTiming.totalMs===4,'Decision time was not attributed to the selecting strategy.');assert(a.strategies['legacy-easy'].decisionTiming.count===0,'Uninvolved strategy received decision time.');assert(a.strategies['legacy-hard'].hardSearchBudgetFallbacks===1,'Hard AI budget fallback was not counted.');});
+  test('Stall diagnostics count revisits and repeated movement without Souvenirs',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,r={status:'turn-limit',snapshot:{fields:{players:[{id:'p1'}]}},trace:[{action:'move',turn:1,outcome:{playerId:'p1',stationId:'a'}},{action:'move',turn:2,outcome:{playerId:'p1',stationId:'b'}},{action:'move',turn:3,outcome:{playerId:'p1',stationId:'a'}},{action:'move',turn:4,outcome:{playerId:'p1',stationId:'b'}}]},d=t.diagnose(r,{p1:'fresher'});assert(d.gameStalled&&d.players[0].stationRevisits===2&&d.players[0].repeatedTwoStationPatternCount===2&&d.players[0].maxMovesWithoutSouvenir===4,'Stall diagnostics missed the repeated route.');});
   test('Unknown legacy AI tiers are rejected explicitly',()=>{
    let threw=false;try{api.legacyAI.createPolicy('super-hard');}catch(e){threw=/Unknown legacy Oxford AI tier/.test(e.message);}assert(threw,'Unknown production tier was accepted.');
   });
@@ -1142,7 +1289,7 @@
   const pass=lastResults.filter(r=>r.pass).length,fail=lastResults.filter(r=>!r.pass).length;
   $('total').textContent=`${lastResults.length} tests`;$('passed').textContent=`${pass} passed`;$('failed').textContent=`${fail} failed`;
   $('status').textContent=fail?`${fail} test(s) failed. Details are listed below.`:`All ${pass} tests passed.`;
-  $('run').disabled=false;$('run-all').disabled=false;$('rerun').disabled=false;$('download-failed').disabled=fail===0;
+  $('run').disabled=false;$('run-all').disabled=false;$('rerun').disabled=false;$('copy-failed').disabled=fail===0;
  }
  $('run').addEventListener('click',()=>run());$('run-all').addEventListener('click',()=>{startDiagnostics();run();});$('rerun').addEventListener('click',()=>run('failed'));$('diagnostics').addEventListener('click',startDiagnostics);
  function updateGameProgress(p){
@@ -1260,6 +1407,6 @@
   }catch(e){$('diag-status').textContent='Failed — diagnostics did not complete.';$('diag-detail').textContent=e?.message||String(e);$('game-progress-detail').textContent='Stopped before completion. Check the error above; completed-game count is retained.';}
   finally{diagnosticsRunning=false;$('diagnostics').disabled=false;}
  }
- $('clear').addEventListener('click',()=>{lastResults=[];$('results').innerHTML='';$('total').textContent='0 tests';$('passed').textContent='0 passed';$('failed').textContent='0 failed';$('download-failed').disabled=true;$('status').textContent='Results cleared.';});
+ $('clear').addEventListener('click',()=>{lastResults=[];$('results').innerHTML='';$('total').textContent='0 tests';$('passed').textContent='0 passed';$('failed').textContent='0 failed';$('copy-failed').disabled=true;$('status').textContent='Results cleared.';});
 })();
 </script></body></html>
