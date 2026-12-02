@@ -364,6 +364,45 @@
     return { stations, distance: maxDistance };
   }
 
+  // A player away from an interchange may be unable to reach either next
+  // interchange without crossing a blocker. Such a position is six-dependent:
+  // ordinary rolls can move within the corridor, but cannot escape it.
+  function blockerEntrapmentStatus(stationId, lineId, blockerSet) {
+    if (blockerSet == null) throw new TypeError('blockerSet must be supplied explicitly');
+    const here = STATION_MAP.get(stationId), adj = ADJACENCY[lineId];
+    if (!here || !adj || !adj.has(stationId)) return { status: 'unknown', directions: [] };
+    if (here.lines.size > 1) return { status: 'at-interchange', directions: [] };
+    const neighbours = [...(adj.get(stationId) || [])];
+    if (neighbours.length < 2) return { status: 'single-exit', directions: [] };
+    const directions = neighbours.map(first => {
+      const queue = [{ id: first, previous: stationId, blocked: blockerSet.has(first), distance: 1 }];
+      const seen = new Set(); let found = false, clearPath = false, nearestDistance = Infinity;
+      for (let i = 0; i < queue.length; i++) {
+        const node = queue[i], key = `${node.id}|${node.blocked}`;
+        if (seen.has(key)) continue; seen.add(key);
+        const station = STATION_MAP.get(node.id);
+        if (station && station.lines.size > 1) {
+          found = true; nearestDistance = Math.min(nearestDistance, node.distance);
+          if (!node.blocked) clearPath = true;
+          continue; // the first interchange is the boundary of this direction
+        }
+        for (const next of (adj.get(node.id) || [])) {
+          if (next === node.previous) continue;
+          queue.push({ id: next, previous: node.id, blocked: node.blocked || blockerSet.has(next), distance: node.distance + 1 });
+        }
+      }
+      return { status: !found ? 'no-interchange' : clearPath ? 'open' : 'blocked', nearestInterchangeDistance: Number.isFinite(nearestDistance) ? nearestDistance : null };
+    });
+    const blockedCount = directions.filter(x => x.status === 'blocked').length;
+    const openCount = directions.filter(x => x.status === 'open').length;
+    const hasBlocked = blockedCount > 0;
+    const status = directions.length >= 2 && hasBlocked && openCount === 0
+      ? 'six-dependent'
+      : hasBlocked ? 'partially-constrained' : 'free';
+    return { status, directions };
+  }
+
+
   function isLegalBlockerDestination(stationId, blockerSet, occupiedSet, reservedStationId = null) {
     if (blockerSet == null || occupiedSet == null) throw new TypeError('blockerSet and occupiedSet must be supplied explicitly');
     return STATION_MAP.has(stationId) && stationId !== 'sheldonian' && stationId !== reservedStationId &&
@@ -373,6 +412,6 @@
   root.OxfordBoardData = Object.freeze({
     LINES, STATIONS, LINE_ROUTES, STATION_MAP, ADJACENCY, SOUVENIR_POOL, APSP,
     SWITCH_PENALTY, BLOCKER_DETOUR_COST,
-    graphDist, blockerAwareDist, computeReachableMoves, furthestStationsOnLine, isLegalBlockerDestination
+    graphDist, blockerAwareDist, computeReachableMoves, furthestStationsOnLine, blockerEntrapmentStatus, isLegalBlockerDestination
   });
 })(window);

@@ -766,12 +766,12 @@
   <script src="engine-state.js"></script>
   <script src="move-simulation.js"></script>
   <script src="turn-simulation.js"></script>
-  <script src="ai-policies.js?v=3.3.0"></script>
-  <script src="legacy-ai-adapters.js?v=3.3.0"></script>
-  <script src="game-simulation.js?v=3.3.0"></script>
-  <script src="tournament-benchmark.js?v=3.3.0"></script>
+  <script src="ai-policies.js?v=3.4.0"></script>
+  <script src="legacy-ai-adapters.js?v=3.4.0"></script>
+  <script src="game-simulation.js?v=3.4.0"></script>
+  <script src="tournament-benchmark.js?v=3.4.0"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 26.0 — Milestone 3.3 Multi-Seed AI Instrumentation";
+    const GAME_BUILD_VERSION = "Engine Audit 27.0 — Milestone 3.4 Objective Progress and Blocker Entrapment Diagnostics";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -797,7 +797,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m3-3-0';
+            const CACHE = 'oxford-game-m3-4-0';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));

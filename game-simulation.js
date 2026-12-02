@@ -72,6 +72,32 @@
     const f=snapshot.fields, occupied=new Set(f.players.map(p=>p.stationId));
     return B.STATIONS.map(s=>s.id).filter(id=>B.isLegalBlockerDestination(id,f.blockers,occupied,f.blockerForbiddenStationId||null));
   }
+  function movementDiagnostic(fields, playerId, excludedTargetId = null) {
+    const player = fields.players.find(x => x.id === playerId);
+    if (!player) return null;
+    let targets = (player.souvenirs || []).filter(x => !x.visited && x.stationId !== excludedTargetId).map(x => x.stationId);
+    if (!targets.length && (player.souvenirs || []).every(x => x.visited || x.stationId === excludedTargetId)) targets = ['sheldonian'];
+    const blockers = fields.blockers || new Set();
+    const distances = targets.map(id => B.blockerAwareDist(player.stationId, id, player.currentLine, blockers));
+    const objectiveDistance = distances.length ? Math.min(...distances) : 0;
+    // Reachability ignores dice limits but treats blockers as impassable. This
+    // distinguishes a detour from a target that currently needs a six/relocation.
+    const start = B.STATION_MAP.get(player.stationId), queue = [], seen = new Set();
+    if (start) (player.currentLine ? [player.currentLine] : [...start.lines]).forEach(line => queue.push([player.stationId, line]));
+    while (queue.length) {
+      const [sid, line] = queue.shift(), key = `${sid}@${line}`;
+      if (seen.has(key)) continue; seen.add(key);
+      const station = B.STATION_MAP.get(sid);
+      if (station && station.lines.size > 1) station.lines.forEach(other => { if (other !== line) queue.push([sid, other]); });
+      (B.ADJACENCY[line]?.get(sid) || new Set()).forEach(next => { if (!blockers.has(next)) queue.push([next, line]); });
+    }
+    const reachable = targets.filter(id => [...(B.STATION_MAP.get(id)?.lines || [])].some(line => seen.has(`${id}@${line}`))).length;
+    const entrapment = B.blockerEntrapmentStatus(player.stationId, player.currentLine, blockers);
+    return { stationId: player.stationId, lineId: player.currentLine, objectiveDistance, remainingObjectives: targets.length,
+      reachableObjectives: reachable, blockedObjectives: Math.max(0, targets.length - reachable), entrapment: entrapment.status,
+      blockerCount: blockers.size };
+  }
+
   function runTurn(snapshot, config = {}) {
     if (!E || !B || !M || !T) fail('Load all Oxford simulation modules before game-simulation.js');
     let current=E.clone(snapshot), transitions=0;
@@ -106,7 +132,16 @@
       return undefined;
     }, max=config.maxTransitions || 250;
     const trace=[];
-    const record=(name,result)=>{ current=result.snapshot; trace.push({action:name,outcome:copy(result.outcome)}); transitions++; };
+    const record=(name,result)=>{
+      const before=current, outcome=copy(result.outcome); current=result.snapshot;
+      const event={action:name,outcome};
+      if (name==='move' && outcome?.playerId) {
+        const excluded=outcome.souvenirCollected?.stationId || outcome.souvenirPending?.stationId || null;
+        event.movement={playerId:outcome.playerId,before:movementDiagnostic(before.fields,outcome.playerId),after:movementDiagnostic(current.fields,outcome.playerId,excluded),souvenirCollected:!!(outcome.souvenirCollected||outcome.souvenirPending)};
+      }
+      if (name==='relocate-blocker') event.blockerLayout={count:current.fields.blockers.size,source:current.fields.blockerSequence?.source||null};
+      trace.push(event); transitions++;
+    };
     while (transitions < max) {
       const f=current.fields, phase=f.phase, p=f.players[f.currentIdx];
       if (phase==='GAME_OVER') return {snapshot:current,status:'game-over',winner:f.finishOrder?.[0]||p?.id,transitions,trace};
