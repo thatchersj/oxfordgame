@@ -35,8 +35,18 @@
     Object.defineProperty(policy, 'policyName', { value: `legacy-${type}` });
     return policy;
   }
+  function selectBlockerSource(sequence, sources, blockers, chooseSource) {
+    const pending = Array.isArray(sources) ? sources : [];
+    // Reopened blockers are removed from the board before their relocation,
+    // but remain valid pending sources in the serialised blocker sequence.
+    if (sequence?.reopened) {
+      return pending.find(id => (sequence.pendingBlockers || []).includes(id)) || sequence.pendingBlockers?.[0] || null;
+    }
+    const eligible = (pending.length ? pending : Array.from(blockers || [])).filter(id => blockers?.has(id));
+    return (typeof chooseSource === 'function' ? chooseSource(eligible) : null) || eligible[0] || null;
+  }
   function createPolicies() {
     return Object.freeze(Object.fromEntries(TYPES.map(type => [type, createPolicy(type)])));
   }
-  root.OxfordLegacyAIAdapters = Object.freeze({ TYPES, createPolicy, createPolicies });
+  root.OxfordLegacyAIAdapters = Object.freeze({ TYPES, createPolicy, createPolicies, selectBlockerSource });
 })(typeof window !== 'undefined' ? window : globalThis);

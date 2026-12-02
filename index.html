@@ -766,12 +766,12 @@
   <script src="engine-state.js"></script>
   <script src="move-simulation.js"></script>
   <script src="turn-simulation.js"></script>
-  <script src="ai-policies.js?v=3.4.1"></script>
-  <script src="legacy-ai-adapters.js?v=3.4.1"></script>
-  <script src="game-simulation.js?v=3.4.1"></script>
-  <script src="tournament-benchmark.js?v=3.4.1"></script>
+  <script src="ai-policies.js?v=3.4.2"></script>
+  <script src="legacy-ai-adapters.js?v=3.4.2"></script>
+  <script src="game-simulation.js?v=3.4.2"></script>
+  <script src="tournament-benchmark.js?v=3.4.2"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 27.1 — Milestone 3.4.1 Blocker Diagnostics and Hard AI Execution Safety";
+    const GAME_BUILD_VERSION = "Engine Audit 27.2 — Milestone 3.4.2 Reopened Blocker Adapter Fix";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -3428,7 +3428,7 @@
           simulateMove: (snapshot, move) => window.OxfordMoveSimulation.simulateMove(snapshot, move)
         }),
         aiPolicies: Object.freeze({ createPolicy: name => window.OxfordAIPolicies.createPolicy(name), createPolicies: () => window.OxfordAIPolicies.createPolicies() }),
-        legacyAI: Object.freeze({ createPolicy: name => window.OxfordLegacyAIAdapters.createPolicy(name), createPolicies: () => window.OxfordLegacyAIAdapters.createPolicies() }),
+        legacyAI: Object.freeze({ createPolicy: name => window.OxfordLegacyAIAdapters.createPolicy(name), createPolicies: () => window.OxfordLegacyAIAdapters.createPolicies(), selectBlockerSource: (...args) => window.OxfordLegacyAIAdapters.selectBlockerSource(...args) }),
         gameSimulation: Object.freeze({
           observation: snapshot => window.OxfordGameSimulation.observation(snapshot),
           runTurn: (snapshot, config) => window.OxfordGameSimulation.runTurn(snapshot, config),
@@ -3590,7 +3590,7 @@
             state.telemetryHistory=[];
             const actor=state.players[activeIndex]; actor.type=type;
             let value;
-            if(decisionType==='blocker-source') { const eligible=(options.sources||Array.from(state.blockers)).filter(id=>state.blockers.has(id)); value=pickAIBlockerToRemove(actor, eligible) || eligible[0] || null; }
+            if(decisionType==='blocker-source') value=window.OxfordLegacyAIAdapters.selectBlockerSource(f.blockerSequence,options.sources,state.blockers,eligible=>pickAIBlockerToRemove(actor,eligible));
             else if(decisionType==='blocker-destination') value=pickAIBlockerStation(actor);
             else if(decisionType==='interchange') value=chooseAIInterchangeLine(actor, STATION_MAP.get(actor.stationId));
             else value=chooseAIHazardDecision(actor,decisionType,options||{});

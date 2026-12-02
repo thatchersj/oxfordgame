@@ -13,7 +13,7 @@
 <div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 360 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Compares actual production Easy/Medium/Hard against experimental Fresher/Commuter/Don in full three-player games, with six legal initial blockers.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.4.1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.4.1"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.4.2"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.4.2"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -1080,6 +1080,17 @@
    const result=api.gameSimulation.runTurn(api.engineState.capture(),{policy:'legacy-easy'});
    assert(result.status==='turn-complete','Blocker continuation did not complete.');
    assert(!result.snapshot.fields.blockers.has('carfax'),'Original blocker was not relocated.');
+  });
+  test('Production Medium adapter relocates a reopened teleport blocker that is no longer on the board',()=>{
+   configure({seed:4405,phase:'MOVE_BLOCKER',players:[{id:'a',type:'medium',stationId:'bodleian',currentLine:null,souvenirs:[{stationId:'blackwells',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'rad_cam',visited:false}]}],blockers:[],blockerActorId:'a',blockerMovesLeft:1,blockerSequence:{id:1,actorId:'a',source:'teleport arrival',remaining:1,pendingBlockers:['bodleian'],reopened:true,sourceStations:['bodleian'],currentFrom:null,movedPairs:[]},pendingArrival:{playerId:'a',stationId:'bodleian',teleport:true},blockerForbiddenStationId:'bodleian'});
+   const helperValue=api.legacyAI.selectBlockerSource({reopened:true,pendingBlockers:['bodleian']},['bodleian'],new Set(),()=>null);
+   assert(helperValue==='bodleian','Shared blocker-source selector discarded a reopened source absent from the board.');
+   const snap=api.engineState.capture(),policy=api.legacyAI.createPolicy('medium'),obs=api.gameSimulation.observation(snap);
+   const decision=policy('blocker-source',obs,{sources:['bodleian']},snap);
+   assert(decision&&decision.__oxfordDecision&&decision.value==='bodleian','Reopened blocker was incorrectly filtered out as absent from the board.');
+   const result=api.gameSimulation.runTurn(snap,{policy:'legacy-medium'});
+   assert(result.status==='turn-complete','Medium policy failed to complete reopened blocker relocation: '+result.status);
+   assert(result.snapshot.fields.blockers.size===1&&!result.snapshot.fields.blockers.has('bodleian'),'Reopened blocker was not relocated to a legal new station.');
   });
   test('Policy runner resolves a choice-based Graduate Hazard without inventing a game rule',()=>{
    configure({phase:'HAZARD_RESOLUTION',players:[{id:0,type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],pendingHazard:{id:'g',title:'Graduate',effect:'GOTO_ANYWHERE'}});
