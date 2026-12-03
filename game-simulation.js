@@ -108,14 +108,20 @@
       const selected=config.policies?.[acting.id] || config.policies?.[acting.type] || config.policy;
       let policy=selected;
       if(typeof selected==='string') {
-        if (selected.startsWith('legacy-')) {
-          const legacy = root.OxfordLegacyAIAdapters;
-          if (!legacy || typeof legacy.createPolicy !== 'function') fail('Oxford legacy AI adapter library is not loaded. Deploy legacy-ai-adapters.js alongside index.html.');
-          policy = legacy.createPolicy(selected.slice(7));
-        } else {
-          const library=getPolicies();
-          if(!library || typeof library.createPolicy!=='function') fail('Oxford AI policy library is not loaded. Deploy ai-policies.js alongside index.html.');
-          policy=library.createPolicy(selected);
+        const instances=config.policyInstances||(config.policyInstances={});
+        const instanceKey=acting.id+'|'+selected;
+        policy=instances[instanceKey];
+        if(!policy){
+          if(selected.startsWith('legacy-')){
+            const legacy=root.OxfordLegacyAIAdapters;
+            if(!legacy||typeof legacy.createPolicy!=='function')fail('Oxford legacy AI adapter library is not loaded. Deploy legacy-ai-adapters.js alongside index.html.');
+            policy=legacy.createPolicy(selected.slice(7));
+          }else{
+            const library=getPolicies();
+            if(!library||typeof library.createPolicy!=='function')fail('Oxford AI policy library is not loaded. Deploy ai-policies.js alongside index.html.');
+            policy=selected==='committed-route-planner'?library.createCommittedRoutePolicy():selected==='advance-only'?library.createAdvancingRoutePolicy('advance-only'):selected==='advance-threshold'?library.createAdvancingRoutePolicy('advance-threshold'):library.createPolicy(selected);
+          }
+          instances[instanceKey]=policy;
         }
       }
       if(typeof policy==='function') {
@@ -212,16 +218,20 @@
   }
   function runGame(snapshot, config = {}) {
     let current=E.clone(snapshot), turns=0, allTrace=[];
+    // One policy instance (and therefore one private commitment memory) per player/strategy/game.
+    const policyInstances={};
+    const gameConfig={...config,policyInstances};
+    const policyDiagnostics=()=>Object.fromEntries(Object.entries(policyInstances).filter(([,p])=>['committed-route-planner','advance-only','advance-threshold'].includes(p?.policyName)).map(([key,p])=>{const m=p.memory;return [key,{policyName:p.policyName,routeChanges:m.routeChanges,materialSwitches:m.materialSwitches,forcedReplans:m.forcedReplans,reassessments:m.reassessments,positionReplans:m.positionReplans,routeAdvances:m.routeAdvances||0,switchReasons:m.switchReasons.slice(),assessments:m.assessments.map(x=>({...x,committedOrder:x.committedOrder.slice(),optimalOrder:x.optimalOrder.slice()}))}];}));
     const limit=config.maxTurns||500;
     while(turns<limit && current.fields.phase!=='GAME_OVER'){
-      const result=runTurn(current,{...config,stopAfterTurn:true});
+      const result=runTurn(current,{...gameConfig,stopAfterTurn:true});
       current=result.snapshot; allTrace.push(...result.trace.map(x=>({...x,turn:turns+1})));
       if(result.status==='game-over')break;
       if(result.status==='turn-skipped'){turns++;continue;}
-      if(result.status!=='turn-complete')return {snapshot:current,status:result.status,turns,transitions:allTrace.length,trace:allTrace,decision:result.decision,options:result.options,phase:result.phase};
+      if(result.status!=='turn-complete')return {snapshot:current,status:result.status,turns,transitions:allTrace.length,trace:allTrace,decision:result.decision,options:result.options,phase:result.phase,policyDiagnostics:policyDiagnostics()};
       turns++;
     }
-    return {snapshot:current,status:current.fields.phase==='GAME_OVER'?'game-over':'turn-limit',winner:current.fields.finishOrder?.[0]||null,turns,transitions:allTrace.length,trace:allTrace};
+    return {snapshot:current,status:current.fields.phase==='GAME_OVER'?'game-over':'turn-limit',winner:current.fields.finishOrder?.[0]||null,turns,transitions:allTrace.length,trace:allTrace,policyDiagnostics:policyDiagnostics()};
   }
   root.OxfordGameSimulation=Object.freeze({observation,runTurn,runGame,defaultPolicy});
 })(typeof window !== 'undefined' ? window : globalThis);
