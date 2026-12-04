@@ -133,6 +133,10 @@
         try {
           const selectedResult=policy(type,view,opts,snapshot);
           metadata=selectedResult?.metadata || null;
+          if(type==='move'&&typeof config.onMoveDecision==='function'){
+            const strategy=typeof selected==='string'?selected:(policy?.policyName||'custom');
+            config.onMoveDecision({playerId:acting.id,strategy,turn:config.simulationTurn,view,options:opts,chosen:selectedResult});
+          }
           return selectedResult;
         } finally {
           if(typeof config.onDecisionTiming==='function') {

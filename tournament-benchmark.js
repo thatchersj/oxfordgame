@@ -60,14 +60,26 @@
   });
   return {players:resultRows,gameStalled:result.status==='turn-limit'||result.status==='transition-limit'};
  }
- function metrics(result,assignment,elapsedMs,timings,initialPublicState){
+ function compactMoveDecisionContext(record){
+  const f=record.view.fields,players=f.players.map(p=>({id:p.id,stationId:p.stationId,currentLine:p.currentLine||null,
+   recentStations:Array.isArray(p.recentStations)?p.recentStations.slice():[],
+   souvenirs:(p.souvenirs||[]).map(item=>({...(item.stationId?{stationId:item.stationId}:{}),visited:!!item.visited}))}));
+  const moves=(record.options.moves||[]).map(m=>({stationId:m.stationId,lineId:m.lineId||null,steps:m.steps,
+   path:Array.isArray(m.path)?m.path.slice():[],reopenedBlockers:Array.isArray(m.reopenedBlockers)?m.reopenedBlockers.slice():[]}));
+  const chosen=record.chosen&&typeof record.chosen==='object'?{stationId:record.chosen.stationId,lineId:record.chosen.lineId||null,steps:record.chosen.steps,
+   path:Array.isArray(record.chosen.path)?record.chosen.path.slice():[],reopenedBlockers:Array.isArray(record.chosen.reopenedBlockers)?record.chosen.reopenedBlockers.slice():[]}:null;
+  return {playerId:record.playerId,strategy:record.strategy,turn:record.turn,
+   state:{currentIdx:f.currentIdx,dieRoll:f.dieRoll,blockers:[...(f.blockers||[])],players},moves,chosen};
+ }
+ function metrics(result,assignment,elapsedMs,timings,initialPublicState,moveDecisionContexts=[]){
   const f=result.snapshot.fields, players=f.players;
   return {status:result.status,winner:result.winner||f.finishOrder?.[0]||null,turns:result.turns,transitions:result.transitions,gameRuntimeMs:elapsedMs,eventLog:(result.trace||[]).map(e=>JSON.parse(JSON.stringify(e))),initialPublicState,
-   decisionTiming:timings.map(x=>({...x,strategy:assignment[x.playerId]})),stallDiagnostics:diagnose(result,assignment),routeCommitment:result.policyDiagnostics||{},
+   decisionTiming:timings.map(x=>({...x,strategy:assignment[x.playerId]})),moveDecisionContexts,stallDiagnostics:diagnose(result,assignment),routeCommitment:result.policyDiagnostics||{},
    players:players.map(p=>({id:p.id,strategy:assignment[p.id],stationId:p.stationId,souvenirsCollected:(p.souvenirs||[]).filter(s=>s.visited).length,souvenirsRemaining:(p.souvenirs||[]).filter(s=>!s.visited).length,finished:(p.souvenirs||[]).every(s=>s.visited)&&p.stationId==='sheldonian'}))};
  }
  function runOne(snapshot,strategies,options={}){
   const assignment={};strategies.forEach((s,i)=>assignment[`p${i+1}`]=s);
+  const moveDecisionContexts=[];
   const initialPublicState={
    blockers:[...(snapshot.fields.blockers||[])].sort(),
    playerStarts:snapshot.fields.players.map(p=>({id:p.id,stationId:p.stationId,line:p.currentLine||null})),
@@ -76,9 +88,10 @@
    randomStreamsAtStart:JSON.parse(JSON.stringify(snapshot.random||null))
   };
   const timings=[],start=typeof performance!=='undefined'&&performance.now?performance.now():Date.now();
-  const result=root.OxfordGameSimulation.runGame(snapshot,{policies:assignment,maxTurns:options.maxTurns||360,maxTransitions:options.maxTransitions||10000,onDecisionTiming:x=>timings.push(x)});
+  const result=root.OxfordGameSimulation.runGame(snapshot,{policies:assignment,maxTurns:options.maxTurns||360,maxTransitions:options.maxTransitions||10000,
+   onDecisionTiming:x=>timings.push(x),onMoveDecision:x=>{if(x.strategy==='advance-only'||x.strategy==='advance-threshold')moveDecisionContexts.push(compactMoveDecisionContext(x));}});
   const end=typeof performance!=='undefined'&&performance.now?performance.now():Date.now();
-  return metrics(result,assignment,Math.max(0,end-start),timings,initialPublicState);
+  return metrics(result,assignment,Math.max(0,end-start),timings,initialPublicState,moveDecisionContexts);
  }
  function aggregate(games,selectedStrategies=null){
   const included=selectedStrategies||[...new Set([...STRATEGIES,...games.flatMap(g=>[...(g.players||[]).map(p=>p.strategy),...(g.decisionTiming||[]).map(x=>x.strategy),...Object.keys(g.routeCommitment||{}).map(k=>k.split('|').slice(1).join('|'))])])];
@@ -104,16 +117,40 @@
   const runtimeValues=games.map(g=>g.gameRuntimeMs||0);return {strategies:out,gameStatuses:statuses,totalGames:games.length,stalledGames:games.filter(g=>g.stallDiagnostics?.gameStalled).length,totalGameRuntimeMs:runtimeValues.reduce((a,b)=>a+b,0),averageGameRuntimeMs:runtimeValues.length?runtimeValues.reduce((a,b)=>a+b,0)/runtimeValues.length:0};
  }
  function auditTelemetry(games,selectedStrategies=[]){
-  const issues=[],eventCounts={},routeAssessmentCounts={},decisionCounts={},missing={eventLog:0,initialPublicState:0,decisionTiming:0,routeCommitment:0};
+  const issues=[],eventCounts={},routeAssessmentCounts={},decisionCounts={},moveContextCounts={},missing={eventLog:0,initialPublicState:0,decisionTiming:0,routeCommitment:0,moveDecisionContexts:0};
   const required=[...new Set(selectedStrategies)];
   games.forEach((g,index)=>{
    const label=g.id??index;
    if(!Array.isArray(g.eventLog)){missing.eventLog++;issues.push({game:label,field:'eventLog',reason:'missing chronological event array'});}
    if(!g.initialPublicState||!Array.isArray(g.initialPublicState.blockers)||!g.initialPublicState.souvenirAllocationReplay||!Number.isFinite(g.initialPublicState.souvenirAllocationReplay.seed)||typeof g.initialPublicState.souvenirAllocationReplay.matchId!=='string'||!Array.isArray(g.initialPublicState.hazardDeckOrder)||!g.initialPublicState.randomStreamsAtStart){missing.initialPublicState++;issues.push({game:label,field:'initialPublicState',reason:'incomplete reproducibility metadata'});}
    if(!Array.isArray(g.decisionTiming)){missing.decisionTiming++;issues.push({game:label,field:'decisionTiming',reason:'missing decision timing array'});}
+   if(!Array.isArray(g.moveDecisionContexts)){missing.moveDecisionContexts++;issues.push({game:label,field:'moveDecisionContexts',reason:'missing counterfactual move-decision context array'});}
    if(!g.routeCommitment||typeof g.routeCommitment!=='object'){missing.routeCommitment++;issues.push({game:label,field:'routeCommitment',reason:'missing route telemetry object'});}
    (g.eventLog||[]).forEach(e=>{eventCounts[e.action]=(eventCounts[e.action]||0)+1;});
    (g.decisionTiming||[]).forEach(d=>{decisionCounts[d.strategy]=(decisionCounts[d.strategy]||0)+1;});
+   const contexts=g.moveDecisionContexts||[];
+   contexts.forEach((context,contextIndex)=>{
+    const strategy=context.strategy,playerId=context.playerId;
+    moveContextCounts[strategy]=(moveContextCounts[strategy]||0)+1;
+    if(!['advance-only','advance-threshold'].includes(strategy))issues.push({game:label,contextIndex,field:'strategy',reason:'unexpected strategy in route counterfactual context',strategy});
+    if(!Number.isInteger(context.turn)||context.turn<1||!context.state||!Array.isArray(context.state.players)||!Array.isArray(context.state.blockers)||!Array.isArray(context.moves)||!context.chosen)
+     issues.push({game:label,contextIndex,field:'moveDecisionContexts',reason:'incomplete movement decision context'});
+    const active=context.state?.players?.[context.state?.currentIdx];
+    if(!active||active.id!==playerId)issues.push({game:label,contextIndex,field:'currentIdx',reason:'decision context active player does not match actor'});
+    (context.state?.players||[]).forEach((player,index)=>{if(index!==context.state.currentIdx&&(player.souvenirs||[]).some(item=>Object.prototype.hasOwnProperty.call(item,'stationId')))
+     issues.push({game:label,contextIndex,field:'privacy',reason:'opponent Souvenir destination leaked into redacted decision context'});});
+    const legal=(context.moves||[]).some(m=>m.stationId===context.chosen?.stationId&&(m.lineId||null)===(context.chosen?.lineId||null)&&m.steps===context.chosen?.steps);
+    if(!legal)issues.push({game:label,contextIndex,field:'chosen',reason:'selected move is not present in the legal move list'});
+    const matching=(g.eventLog||[]).some(e=>e.action==='move'&&e.turn===context.turn&&e.outcome?.playerId===playerId&&e.outcome?.stationId===context.chosen?.stationId&&(e.outcome?.lineId||null)===(context.chosen?.lineId||null)&&e.outcome?.steps===context.chosen?.steps);
+    if(!matching)issues.push({game:label,contextIndex,field:'eventLog',reason:'selected move context does not match the recorded game transition'});
+   });
+   ['advance-only','advance-threshold'].forEach(strategy=>{
+    if((g.strategies||[]).includes(strategy)){
+     const expected=(g.decisionTiming||[]).filter(d=>d.strategy===strategy&&d.decisionType==='move').length;
+     const actual=contexts.filter(c=>c.strategy===strategy).length;
+     if(expected!==actual)issues.push({game:label,strategy,field:'moveDecisionContexts',reason:'captured context count does not match movement decision timing count',expected,actual});
+    }
+   });
    Object.entries(g.routeCommitment||{}).forEach(([key,value])=>{
     const strategy=key.split('|').slice(1).join('|'),assessments=Array.isArray(value?.assessments)?value.assessments:[];
     routeAssessmentCounts[strategy]=(routeAssessmentCounts[strategy]||0)+assessments.length;
@@ -136,8 +173,8 @@
   const routeStrategies=required.filter(s=>['route-planner','committed-route-planner','advance-only','advance-threshold'].includes(s));
   const missingRouteAssessments=routeStrategies.filter(s=>!(routeAssessmentCounts[s]>0));
   missingRouteAssessments.forEach(strategy=>issues.push({field:'routeCommitment.assessments',strategy,reason:'selected route strategy produced no exported route assessments'}));
-  return {schema:'oxford-ai-telemetry-audit-v2',gamesAudited:games.length,passed:issues.length===0,issues,missing,absentStrategies,missingRouteAssessments,eventCounts,decisionCounts,routeAssessmentCounts,
-   checks:{eventHistoryPreserved:missing.eventLog===0,initialConditionsReproducible:missing.initialPublicState===0,decisionTimingsPresent:missing.decisionTiming===0,routeTelemetryContainerPresent:missing.routeCommitment===0,selectedStrategiesRepresented:absentStrategies.length===0,routeAssessmentsPresent:missingRouteAssessments.length===0,routeAssessmentTurnsPresent:!issues.some(x=>x.field==='turn'),assessmentCountersReconcile:!issues.some(x=>x.field==='reassessments'),routeAdvancementCountersReconcile:!issues.some(x=>x.field==='routeAdvances')}};
+  return {schema:'oxford-ai-telemetry-audit-v3',gamesAudited:games.length,passed:issues.length===0,issues,missing,absentStrategies,missingRouteAssessments,eventCounts,decisionCounts,routeAssessmentCounts,moveContextCounts,
+   checks:{eventHistoryPreserved:missing.eventLog===0,initialConditionsReproducible:missing.initialPublicState===0,decisionTimingsPresent:missing.decisionTiming===0,routeTelemetryContainerPresent:missing.routeCommitment===0,moveDecisionContextsPresent:missing.moveDecisionContexts===0,moveDecisionContextsReconcile:!issues.some(x=>x.field==='moveDecisionContexts'||x.field==='chosen'||x.field==='eventLog'||x.field==='privacy'),selectedStrategiesRepresented:absentStrategies.length===0,routeAssessmentsPresent:missingRouteAssessments.length===0,routeAssessmentTurnsPresent:!issues.some(x=>x.field==='turn'),assessmentCountersReconcile:!issues.some(x=>x.field==='reassessments'),routeAdvancementCountersReconcile:!issues.some(x=>x.field==='routeAdvances')}};
  }
  async function runBatch(schedule,createSnapshot,options={}){
   const games=[...(options.initialGames||[])],completedIds=new Set(games.map(g=>g.id)),batchSize=Math.max(1,options.batchSize||1),onProgress=options.onProgress||(()=>{});
@@ -149,7 +186,7 @@
   }
   games.sort((a,b)=>a.id-b.id);
   const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
-  const report={schema:'oxford-ai-tournament-v8',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 31.0 — Milestone 3.5.6 Telemetry Audit and Resumable Tournament',
+  const report={schema:'oxford-ai-tournament-v9',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 32.0 — Milestone 3.5.7 Counterfactual Route Decision Diagnostics',
    randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
    method:'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
    initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},
@@ -160,5 +197,5 @@
    games,summary:aggregate(games,selected),telemetryAudit:auditTelemetry(games,selected)};
   return report;
  }
- root.OxfordTournamentBenchmark=Object.freeze({STRATEGIES,buildSchedule,runOne,aggregate,runBatch,decisionSummary,diagnose,initialBlockerLayout,auditTelemetry});
+ root.OxfordTournamentBenchmark=Object.freeze({STRATEGIES,buildSchedule,runOne,aggregate,runBatch,decisionSummary,diagnose,initialBlockerLayout,auditTelemetry,compactMoveDecisionContext});
 })(typeof window!=='undefined'?window:globalThis);
