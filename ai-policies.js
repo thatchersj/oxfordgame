@@ -146,7 +146,7 @@
  function createCommittedRoutePolicy(options={}){
   const threshold=Number.isFinite(options.switchThreshold)?Math.max(0,options.switchThreshold):0.15;
   const memory={target:null,order:[],lastStation:null,lastBlockerSignature:'',lastRouteCost:null,
-   routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,positionReplans:0,
+   routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,blockerReassessments:0,positionReplans:0,
    targetHistory:[],switchReasons:[],assessments:[]};
   const routeCostForOrder=(view,from,order,startLine)=>{
    const blockers=view.fields.blockers||[];let at=from,line=startLine,cost=0;
@@ -167,7 +167,7 @@
     order=optimal.order.slice();reason=memory.target&&goals.includes(memory.target)?'target-unreachable':'target-collected-or-no-plan';forced=true;
    }else{
     if(memory.lastStation&&memory.lastStation!==p.stationId)memory.positionReplans++;
-    if(memory.lastBlockerSignature!==blockerSignature&&memory.lastBlockerSignature)memory.reassessments++;
+    if(memory.lastBlockerSignature!==blockerSignature&&memory.lastBlockerSignature)memory.blockerReassessments++;
     const committedCost=routeCostForOrder(view,p.stationId,order,p.currentLine);
     const improvement=committedCost-optimal.cost;
     const required=Math.max(1,Math.abs(committedCost)*threshold);
@@ -231,7 +231,7 @@
   const policyName=mode==='advance-threshold'?'advance-threshold':'advance-only';
   const allowMaterialSwitch=mode==='advance-threshold';
   const memory={target:null,order:[],lastStation:null,lastBlockerSignature:'',lastRouteCost:null,
-   routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,positionReplans:0,routeAdvances:0,
+   routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,blockerReassessments:0,positionReplans:0,routeAdvances:0,
    targetHistory:[],switchReasons:[],assessments:[]};
   const routeCostForOrder=(view,from,order,startLine)=>{
    const blockers=view.fields.blockers||[];let at=from,line=startLine,cost=0;
@@ -274,7 +274,7 @@
    const normalAdvance=objectiveCollected&&(reason==='target-collected-advance'||reason==='collected-later-objective');
    if(changed&&!normalAdvance){memory.routeChanges++;if(reason==='materially-better-route')memory.materialSwitches++;if(forced)memory.forcedReplans++;memory.targetHistory.push({from:oldTarget,to:target,reason});memory.switchReasons.push(reason);}
    if(memory.lastStation&&memory.lastStation!==p.stationId)memory.positionReplans++;
-   if(memory.lastBlockerSignature&&memory.lastBlockerSignature!==blockerSignature)memory.reassessments++;
+   if(memory.lastBlockerSignature&&memory.lastBlockerSignature!==blockerSignature)memory.blockerReassessments++;
    const committedCostNow=routeCostForOrder(view,p.stationId,order,p.currentLine);
    const optimalCost=Number.isFinite(optimal.cost)?optimal.cost:routeCostForOrder(view,p.stationId,optimal.order,p.currentLine);
    memory.assessments.push({playerId:p.id,turn:f.turn||null,position:p.stationId,line:p.currentLine||null,
@@ -297,7 +297,7 @@
    }
    return choose('route-planner',type,view,opts);
   };
-  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:'3.5.5'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold}});
+  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:'3.5.6.1'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold}});
   return policy;
  }
 

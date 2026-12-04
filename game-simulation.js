@@ -11,8 +11,9 @@
   const getPolicies = () => root.OxfordAIPolicies || null;
   const fail = message => { throw new Error(message); };
   const copy = value => E.cloneValue(value);
-  function observation(snapshot, observerId = null) {
+  function observation(snapshot, observerId = null, simulationTurn = null) {
     const view = E.clone(snapshot), f = view.fields;
+    if(Number.isInteger(simulationTurn)&&simulationTurn>0)f.turn=simulationTurn;
     const observerIndex = observerId === null ? f.currentIdx : f.players.findIndex(p => p.id === observerId);
     if (observerIndex < 0) fail(`Unknown policy observer: ${observerId}`);
     f.currentIdx = observerIndex;
@@ -54,8 +55,8 @@
       default: return undefined;
     }
   }
-  function decide(provider, type, snapshot, options, requireDecision = false, observerId = null) {
-    const view = observation(snapshot, observerId), safeOptions = copy(options);
+  function decide(provider, type, snapshot, options, requireDecision = false, observerId = null, simulationTurn = null) {
+    const view = observation(snapshot, observerId, simulationTurn), safeOptions = copy(options);
     let result;
     if (typeof provider === 'function') result = provider(type, view, safeOptions, snapshot);
     else if (provider && Array.isArray(provider[type]) && provider[type].length) result = provider[type].shift();
@@ -101,6 +102,7 @@
   function runTurn(snapshot, config = {}) {
     if (!E || !B || !M || !T) fail('Load all Oxford simulation modules before game-simulation.js');
     let current=E.clone(snapshot), transitions=0;
+    const chooseDecision=(provider,type,snapshot,options,requireDecision=false,observerId=null)=>decide(provider,type,snapshot,options,requireDecision,observerId,config.simulationTurn);
     const provider=(type,view,opts,snapshot)=>{
       const queue=config.decisions?.[type];
       if(Array.isArray(queue)&&queue.length) return queue.shift();
@@ -164,20 +166,20 @@
       if (phase==='GAME_OVER') return {snapshot:current,status:'game-over',winner:f.finishOrder?.[0]||p?.id,transitions,trace};
       if (phase==='ROLL_DIE') { record('roll',T.rollDie(current)); continue; }
       if (phase==='SELECT_MOVE') {
-        const move=decide(provider,'move',current,{moves:copy(f.reachableMoves)},!!config.requireDecisions);
+        const move=chooseDecision(provider,'move',current,{moves:copy(f.reachableMoves)},!!config.requireDecisions);
         if (!move) return {snapshot:current,status:'decision-required',decision:'move',options:copy(f.reachableMoves),transitions,trace};
         record('move',M.simulateMove(current,move)); continue;
       }
       if (phase==='MOVE_BLOCKER') {
-        const seq=f.blockerSequence, source=decide(provider,'blocker-source',current,{sources:copy(seq.pendingBlockers)},!!config.requireDecisions);
+        const seq=f.blockerSequence, source=chooseDecision(provider,'blocker-source',current,{sources:copy(seq.pendingBlockers)},!!config.requireDecisions);
         if (!source) return {snapshot:current,status:'decision-required',decision:'blocker-source',options:copy(seq.pendingBlockers),transitions,trace};
-        const destinations=legalBlockerDestinations(current), destination=decide(provider,'blocker-destination',current,{from:source,destinations},!!config.requireDecisions);
+        const destinations=legalBlockerDestinations(current), destination=chooseDecision(provider,'blocker-destination',current,{from:source,destinations},!!config.requireDecisions);
         if (!destination) return {snapshot:current,status:'decision-required',decision:'blocker-destination',options:destinations,transitions,trace};
         record('relocate-blocker',T.relocateBlocker(current,source,destination)); continue;
       }
       if (phase==='SOUVENIR_ACK') { record('acknowledge-souvenir',T.acknowledgeSouvenir(current)); continue; }
       if (phase==='SELECT_INTERCHANGE') {
-        const lines=[...B.STATION_MAP.get(p.stationId).lines], line=decide(provider,'interchange',current,{lines},!!config.requireDecisions);
+        const lines=[...B.STATION_MAP.get(p.stationId).lines], line=chooseDecision(provider,'interchange',current,{lines},!!config.requireDecisions);
         if (!line) return {snapshot:current,status:'decision-required',decision:'interchange',options:lines,transitions,trace};
         record('choose-interchange',T.chooseInterchangeLine(current,line)); continue;
       }
@@ -185,20 +187,20 @@
       if (phase==='HAZARD_CHOICE') {
         const effect=f.pendingHazard?.effect;
         if(effect==='GOTO_ANYWHERE'){
-          const stations=B.STATIONS.map(s=>s.id), id=decide(provider,'graduate-destination',current,{stations},!!config.requireDecisions);
+          const stations=B.STATIONS.map(s=>s.id), id=chooseDecision(provider,'graduate-destination',current,{stations},!!config.requireDecisions);
           if(!id)return {snapshot:current,status:'decision-required',decision:'graduate-destination',options:stations,transitions,trace};
           record('graduate-destination',T.chooseGraduateDestination(current,id));continue;
         }
         if(effect==='GOTO_GDS_FRIEND'){
-          if(!f.gdsSelection){const branch=decide(provider,'gds-branch',current,{branches:['gds_jericho','gds_south','gds_east']},!!config.requireDecisions);if(!branch)return {snapshot:current,status:'decision-required',decision:'gds-branch',options:['gds_jericho','gds_south','gds_east'],transitions,trace};record('gds-branch',T.chooseGdsBranch(current,branch));continue;}
-          const ids=f.players.filter(x=>x.id!==p.id).map(x=>x.id),friend=decide(provider,'gds-friend',current,{players:ids},!!config.requireDecisions);if(!friend)return {snapshot:current,status:'decision-required',decision:'gds-friend',options:ids,transitions,trace};record('gds-friend',T.chooseGdsFriend(current,friend));continue;
+          if(!f.gdsSelection){const branch=chooseDecision(provider,'gds-branch',current,{branches:['gds_jericho','gds_south','gds_east']},!!config.requireDecisions);if(!branch)return {snapshot:current,status:'decision-required',decision:'gds-branch',options:['gds_jericho','gds_south','gds_east'],transitions,trace};record('gds-branch',T.chooseGdsBranch(current,branch));continue;}
+          const ids=f.players.filter(x=>x.id!==p.id).map(x=>x.id),friend=chooseDecision(provider,'gds-friend',current,{players:ids},!!config.requireDecisions);if(!friend)return {snapshot:current,status:'decision-required',decision:'gds-friend',options:ids,transitions,trace};record('gds-friend',T.chooseGdsFriend(current,friend));continue;
         }
         if(effect==='DIRECT_ANYWHERE'){
-          if(!f.directSelection){const ids=f.players.filter(x=>x.id!==p.id).map(x=>x.id),friend=decide(provider,'direct-friend',current,{players:ids},!!config.requireDecisions);if(!friend)return {snapshot:current,status:'decision-required',decision:'direct-friend',options:ids,transitions,trace};record('direct-friend',T.chooseDirectFriend(current,friend));continue;}
-          const stations=B.STATIONS.map(s=>s.id),id=decide(provider,'direct-destination',current,{stations,chooserId:f.directSelection.chooserId},!!config.requireDecisions,f.directSelection.chooserId);if(!id)return {snapshot:current,status:'decision-required',decision:'direct-destination',options:stations,transitions,trace};record('direct-destination',T.chooseDirectDestination(current,id));continue;
+          if(!f.directSelection){const ids=f.players.filter(x=>x.id!==p.id).map(x=>x.id),friend=chooseDecision(provider,'direct-friend',current,{players:ids},!!config.requireDecisions);if(!friend)return {snapshot:current,status:'decision-required',decision:'direct-friend',options:ids,transitions,trace};record('direct-friend',T.chooseDirectFriend(current,friend));continue;}
+          const stations=B.STATIONS.map(s=>s.id),id=chooseDecision(provider,'direct-destination',current,{stations,chooserId:f.directSelection.chooserId},!!config.requireDecisions,f.directSelection.chooserId);if(!id)return {snapshot:current,status:'decision-required',decision:'direct-destination',options:stations,transitions,trace};record('direct-destination',T.chooseDirectDestination(current,id));continue;
         }
         if(effect==='GOTO_FURTHEST_LINE'){
-          const stations=f.furthestSelection?.stationIds||[],id=decide(provider,'furthest-destination',current,{stations},!!config.requireDecisions);if(!id)return {snapshot:current,status:'decision-required',decision:'furthest-destination',options:stations,transitions,trace};record('furthest-destination',T.chooseFurthestDestination(current,id));continue;
+          const stations=f.furthestSelection?.stationIds||[],id=chooseDecision(provider,'furthest-destination',current,{stations},!!config.requireDecisions);if(!id)return {snapshot:current,status:'decision-required',decision:'furthest-destination',options:stations,transitions,trace};record('furthest-destination',T.chooseFurthestDestination(current,id));continue;
         }
         return {snapshot:current,status:'unsupported-choice',effect,transitions,trace};
       }
@@ -221,10 +223,10 @@
     // One policy instance (and therefore one private commitment memory) per player/strategy/game.
     const policyInstances={};
     const gameConfig={...config,policyInstances};
-    const policyDiagnostics=()=>Object.fromEntries(Object.entries(policyInstances).filter(([,p])=>['committed-route-planner','advance-only','advance-threshold'].includes(p?.policyName)).map(([key,p])=>{const m=p.memory;return [key,{policyName:p.policyName,routeChanges:m.routeChanges,materialSwitches:m.materialSwitches,forcedReplans:m.forcedReplans,reassessments:m.reassessments,positionReplans:m.positionReplans,routeAdvances:m.routeAdvances||0,switchReasons:m.switchReasons.slice(),assessments:m.assessments.map(x=>({...x,committedOrder:x.committedOrder.slice(),optimalOrder:x.optimalOrder.slice()}))}];}));
+    const policyDiagnostics=()=>Object.fromEntries(Object.entries(policyInstances).filter(([,p])=>['committed-route-planner','advance-only','advance-threshold'].includes(p?.policyName)).map(([key,p])=>{const m=p.memory;return [key,{policyName:p.policyName,routeChanges:m.routeChanges,materialSwitches:m.materialSwitches,forcedReplans:m.forcedReplans,reassessments:m.reassessments,blockerReassessments:m.blockerReassessments||0,positionReplans:m.positionReplans,routeAdvances:m.routeAdvances||0,switchReasons:m.switchReasons.slice(),assessments:m.assessments.map(x=>({...x,committedOrder:x.committedOrder.slice(),optimalOrder:x.optimalOrder.slice()}))}];}));
     const limit=config.maxTurns||500;
     while(turns<limit && current.fields.phase!=='GAME_OVER'){
-      const result=runTurn(current,{...gameConfig,stopAfterTurn:true});
+      const result=runTurn(current,{...gameConfig,stopAfterTurn:true,simulationTurn:turns+1});
       current=result.snapshot; allTrace.push(...result.trace.map(x=>({...x,turn:turns+1})));
       if(result.status==='game-over')break;
       if(result.status==='turn-skipped'){turns++;continue;}

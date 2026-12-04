@@ -82,7 +82,7 @@
  }
  function aggregate(games,selectedStrategies=null){
   const included=selectedStrategies||[...new Set([...STRATEGIES,...games.flatMap(g=>[...(g.players||[]).map(p=>p.strategy),...(g.decisionTiming||[]).map(x=>x.strategy),...Object.keys(g.routeCommitment||{}).map(k=>k.split('|').slice(1).join('|'))])])];
-  const out={};included.forEach(s=>out[s]={games:0,wins:0,completed:0,incomplete:0,turnsTotal:0,souvenirsTotal:0,decisionTiming:decisionSummary([]),decisionTypes:{},hardSearchBudgetFallbacks:0,objectiveProgress:{improved:0,worsened:0,unchanged:0,targetSetChanged:0},blockerConstraint:{movementObservations:0,sixDependentMoves:0,partiallyConstrainedMoves:0,sixDependentTurns:0,moveAllBlockerHazards:0,sixDependentAtNextMoveAfterMoveAll:0,sixDependentEntrances:0,sixDependentEscapes:0,blockedObjectiveObservations:0,observationsWithNoReachableObjective:0},routeCommitment:{routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,positionReplans:0,routeAdvances:0,games:0}});
+  const out={};included.forEach(s=>out[s]={games:0,wins:0,completed:0,incomplete:0,turnsTotal:0,souvenirsTotal:0,decisionTiming:decisionSummary([]),decisionTypes:{},hardSearchBudgetFallbacks:0,objectiveProgress:{improved:0,worsened:0,unchanged:0,targetSetChanged:0},blockerConstraint:{movementObservations:0,sixDependentMoves:0,partiallyConstrainedMoves:0,sixDependentTurns:0,moveAllBlockerHazards:0,sixDependentAtNextMoveAfterMoveAll:0,sixDependentEntrances:0,sixDependentEscapes:0,blockedObjectiveObservations:0,observationsWithNoReachableObjective:0},routeCommitment:{routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,blockerReassessments:0,positionReplans:0,routeAdvances:0,games:0}});
   const samples={};included.forEach(s=>samples[s]=[]);
   const statuses={};games.forEach(g=>{
    statuses[g.status]=(statuses[g.status]||0)+1;
@@ -90,7 +90,7 @@
    (g.stallDiagnostics?.players||[]).forEach(row=>{const a=out[row.strategy];if(!a)return;const p=row.objectiveProgress||{},b=row.blockerConstraint||{};Object.keys(a.objectiveProgress).forEach(k=>a.objectiveProgress[k]+=p[k]||0);Object.keys(a.blockerConstraint).forEach(k=>{if(k!=='movementObservations')a.blockerConstraint[k]+=b[k]||0;});a.blockerConstraint.movementObservations+=row.moveCount||0;});
    Object.entries(g.routeCommitment||{}).forEach(([key,m])=>{
     const strategy=key.split('|').slice(1).join('|'),a=out[strategy];if(!a)return;
-    a.routeCommitment.games++;['routeChanges','materialSwitches','forcedReplans','reassessments','positionReplans','routeAdvances'].forEach(k=>a.routeCommitment[k]+=m[k]||0);
+    a.routeCommitment.games++;['routeChanges','materialSwitches','forcedReplans','reassessments','blockerReassessments','positionReplans','routeAdvances'].forEach(k=>a.routeCommitment[k]+=m[k]||0);
    });
    (g.decisionTiming||[]).forEach(x=>{if(samples[x.strategy])samples[x.strategy].push(x);if(x.strategy==='legacy-hard'&&x.metadata?.fallbackUsed&&out[x.strategy])out[x.strategy].hardSearchBudgetFallbacks++;});
   });
@@ -115,16 +115,29 @@
    (g.eventLog||[]).forEach(e=>{eventCounts[e.action]=(eventCounts[e.action]||0)+1;});
    (g.decisionTiming||[]).forEach(d=>{decisionCounts[d.strategy]=(decisionCounts[d.strategy]||0)+1;});
    Object.entries(g.routeCommitment||{}).forEach(([key,value])=>{
-    const strategy=key.split('|').slice(1).join('|');
-    routeAssessmentCounts[strategy]=(routeAssessmentCounts[strategy]||0)+(value?.assessments||[]).length;
+    const strategy=key.split('|').slice(1).join('|'),assessments=Array.isArray(value?.assessments)?value.assessments:[];
+    routeAssessmentCounts[strategy]=(routeAssessmentCounts[strategy]||0)+assessments.length;
+    assessments.forEach((a,assessmentIndex)=>{
+     if(!Number.isInteger(a.turn)||a.turn<1)issues.push({game:label,strategy,assessmentIndex,field:'turn',reason:'route assessment is missing a positive integer simulation turn'});
+     if(typeof a.routeAdvance!=='boolean')issues.push({game:label,strategy,assessmentIndex,field:'routeAdvance',reason:'route advancement flag is missing'});
+    });
+    if(Number.isFinite(value?.reassessments)&&value.reassessments!==assessments.length)
+     issues.push({game:label,strategy,field:'reassessments',reason:'assessment counter does not equal detailed assessment record count',counter:value.reassessments,records:assessments.length});
+    if(Number.isFinite(value?.routeAdvances)){
+     const recordedAdvances=assessments.filter(a=>a.routeAdvance===true).length;
+     if(value.routeAdvances!==recordedAdvances)
+      issues.push({game:label,strategy,field:'routeAdvances',reason:'route advancement counter does not equal flagged assessment count',counter:value.routeAdvances,records:recordedAdvances});
+    }
+    if(Number.isFinite(value?.blockerReassessments)&&value.blockerReassessments<0)
+     issues.push({game:label,strategy,field:'blockerReassessments',reason:'blocker reassessment count cannot be negative'});
    });
   });
   const absentStrategies=required.filter(s=>!games.some(g=>(g.strategies||[]).includes(s)));
   const routeStrategies=required.filter(s=>['route-planner','committed-route-planner','advance-only','advance-threshold'].includes(s));
   const missingRouteAssessments=routeStrategies.filter(s=>!(routeAssessmentCounts[s]>0));
   missingRouteAssessments.forEach(strategy=>issues.push({field:'routeCommitment.assessments',strategy,reason:'selected route strategy produced no exported route assessments'}));
-  return {schema:'oxford-ai-telemetry-audit-v1',gamesAudited:games.length,passed:issues.length===0,issues,missing,absentStrategies,missingRouteAssessments,eventCounts,decisionCounts,routeAssessmentCounts,
-   checks:{eventHistoryPreserved:missing.eventLog===0,initialConditionsReproducible:missing.initialPublicState===0,decisionTimingsPresent:missing.decisionTiming===0,routeTelemetryContainerPresent:missing.routeCommitment===0,selectedStrategiesRepresented:absentStrategies.length===0,routeAssessmentsPresent:missingRouteAssessments.length===0}};
+  return {schema:'oxford-ai-telemetry-audit-v2',gamesAudited:games.length,passed:issues.length===0,issues,missing,absentStrategies,missingRouteAssessments,eventCounts,decisionCounts,routeAssessmentCounts,
+   checks:{eventHistoryPreserved:missing.eventLog===0,initialConditionsReproducible:missing.initialPublicState===0,decisionTimingsPresent:missing.decisionTiming===0,routeTelemetryContainerPresent:missing.routeCommitment===0,selectedStrategiesRepresented:absentStrategies.length===0,routeAssessmentsPresent:missingRouteAssessments.length===0,routeAssessmentTurnsPresent:!issues.some(x=>x.field==='turn'),assessmentCountersReconcile:!issues.some(x=>x.field==='reassessments'),routeAdvancementCountersReconcile:!issues.some(x=>x.field==='routeAdvances')}};
  }
  async function runBatch(schedule,createSnapshot,options={}){
   const games=[...(options.initialGames||[])],completedIds=new Set(games.map(g=>g.id)),batchSize=Math.max(1,options.batchSize||1),onProgress=options.onProgress||(()=>{});
@@ -136,7 +149,7 @@
   }
   games.sort((a,b)=>a.id-b.id);
   const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
-  const report={schema:'oxford-ai-tournament-v7',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 31.0 — Milestone 3.5.6 Telemetry Audit and Resumable Tournament',
+  const report={schema:'oxford-ai-tournament-v8',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 31.0 — Milestone 3.5.6 Telemetry Audit and Resumable Tournament',
    randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
    method:'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
    initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},
