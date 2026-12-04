@@ -9,17 +9,17 @@
 <body><main class="wrap">
 <h1>The Oxford Game — Automated Test Runner</h1>
 <div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules and turn flow. AI diagnostics run independently in a separate game instance. It does not start or alter a normal game.</div>
-<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="copy-failed" class="secondary" disabled>Copy failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button><label for="tournament-seeds" class="foot">Independent seeds</label><select id="tournament-seeds" aria-label="Independent tournament seeds"><option value="1">1 seed</option><option value="2">2 seeds</option><option value="3">3 seeds</option></select><button id="tournament" class="secondary" disabled>Run matched AI tournament</button><button id="download-tournament" class="secondary" disabled>Export tournament results</button></div>
+<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="copy-failed" class="secondary" disabled>Copy failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button><label for="tournament-seeds" class="foot">Independent seeds</label><select id="tournament-seeds" aria-label="Independent tournament seeds"><option value="1">1 seed</option><option value="2">2 seeds</option><option value="3">3 seeds</option></select><button id="tournament" class="secondary" disabled>Run matched AI tournament</button><button id="resume-tournament" class="secondary" disabled>Resume saved tournament</button><button id="discard-tournament" class="secondary" disabled>Discard saved progress</button><button id="download-tournament" class="secondary" disabled>Export tournament results</button></div>
 <section class="panel" id="tournament-selection">
 <b>Strategies included in tournament:</b>
 <div class="toolbar" style="margin:10px 0"><button id="strategy-all" class="secondary" type="button">Select all</button><button id="strategy-none" class="secondary" type="button">Clear selection</button></div>
 <div id="strategy-options" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:9px"></div>
 <div class="foot" id="tournament-estimate" style="margin-top:12px">10 strategies · 120 combinations · 720 games per seed</div>
 </section>
-<div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 720 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every three-strategy combination selected above, with all six seating permutations and six legal initial blockers.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
+<div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 720 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Completed games are checkpointed in this browser so an interrupted tournament can be resumed.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.5"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.5"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.6"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.6"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -93,7 +93,7 @@
    const blob=new Blob([JSON.stringify(diagnosticsReport,null,2)],{type:'application/json'});
    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-phase11-fully-crossed-ai-diagnostics.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
  });
- $('tournament').addEventListener('click',runTournament);
+ $('tournament').addEventListener('click',()=>runTournament(false));
  $('download-tournament').addEventListener('click',()=>{if(!tournamentReport)return;const blob=new Blob([JSON.stringify(tournamentReport,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-milestone-3.5-ai-tournament.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);});
  const tournamentStrategies=['legacy-easy','legacy-medium','legacy-hard','fresher','commuter','don','route-planner','committed-route-planner','advance-only','advance-threshold'];
  function getSelectedStrategies(){return tournamentStrategies.filter(s=>$('strategy-'+s).checked);}
@@ -118,31 +118,96 @@
   updateTournamentEstimate();
  }
  buildStrategySelector();
- async function runTournament(){
-  if(tournamentRunning)return;tournamentRunning=true;tournamentReport=null;$('tournament').disabled=true;$('tournament-status').textContent='Running matched full-game simulations…';
+
+ const CHECKPOINT_DB='oxford-game-tournament-checkpoints-v1',CHECKPOINT_STORE='records',CHECKPOINT_ID='active';
+ function checkpointDb(){
+  return new Promise((resolve,reject)=>{
+   if(!('indexedDB' in window)){reject(new Error('This browser does not support durable tournament checkpoints.'));return;}
+   const req=indexedDB.open(CHECKPOINT_DB,1);
+   req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains(CHECKPOINT_STORE))db.createObjectStore(CHECKPOINT_STORE,{keyPath:'key'});};
+   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('Could not open tournament checkpoint storage.'));
+  });
+ }
+ async function checkpointPut(record){
+  const db=await checkpointDb();return new Promise((resolve,reject)=>{
+   const tx=db.transaction(CHECKPOINT_STORE,'readwrite');tx.objectStore(CHECKPOINT_STORE).put(record);
+   tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error||new Error('Could not save tournament checkpoint.'));};
+  });
+ }
+ async function checkpointReadAll(){
+  const db=await checkpointDb();return new Promise((resolve,reject)=>{
+   const tx=db.transaction(CHECKPOINT_STORE,'readonly'),req=tx.objectStore(CHECKPOINT_STORE).getAll();
+   req.onsuccess=()=>{const rows=req.result||[];db.close();resolve(rows);};req.onerror=()=>{db.close();reject(req.error||new Error('Could not read tournament checkpoint.'));};
+  });
+ }
+ async function checkpointClear(){
+  const db=await checkpointDb();return new Promise((resolve,reject)=>{
+   const tx=db.transaction(CHECKPOINT_STORE,'readwrite');tx.objectStore(CHECKPOINT_STORE).clear();
+   tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error||new Error('Could not clear tournament checkpoint.'));};
+  });
+ }
+ async function getCheckpoint(){
+  const rows=await checkpointReadAll(),meta=rows.find(x=>x.key==='meta:'+CHECKPOINT_ID);
+  return meta?{meta:meta.value,games:rows.filter(x=>x.key.startsWith('game:'+CHECKPOINT_ID+':')).map(x=>x.value)}:null;
+ }
+ async function refreshCheckpointControls(){
   try{
-   const board=api.getBoard(),B=api.boardEngine,R=api.random,sim=frame.contentWindow.OxfordTournamentBenchmark;
-   const seedPool=[20321202,20321203,20321204],seedCount=Number($('tournament-seeds').value)||3,seeds=seedPool.slice(0,Math.max(1,Math.min(3,seedCount))),selectedStrategies=getSelectedStrategies(),schedule=sim.buildSchedule(seeds,selectedStrategies);
-   $('tournament-count').textContent=`0 / ${schedule.length} games`;$('tournament-pct').textContent='0%';$('tournament-fill').style.width='0%';
+   const saved=await getCheckpoint();
+   $('resume-tournament').disabled=!saved||tournamentRunning;
+   $('discard-tournament').disabled=!saved||tournamentRunning;
+   if(saved){$('tournament-status').textContent=`Saved progress available: ${saved.games.length} / ${saved.meta.total} games completed. Resume when ready.`;$('tournament-count').textContent=`${saved.games.length} / ${saved.meta.total} games`;$('tournament-pct').textContent=Math.round(saved.games.length/saved.meta.total*100)+'%';$('tournament-fill').style.width=(saved.games.length/saved.meta.total*100)+'%';}
+  }catch(e){$('tournament-status').textContent='Checkpoint storage unavailable: '+e.message;$('resume-tournament').disabled=true;$('discard-tournament').disabled=true;}
+ }
+ async function runTournament(resume=false){
+  if(tournamentRunning)return;tournamentRunning=true;tournamentReport=null;$('tournament').disabled=true;$('resume-tournament').disabled=true;$('discard-tournament').disabled=true;$('download-tournament').disabled=true;
+  $('tournament-status').textContent=resume?'Restoring saved tournament…':'Preparing matched full-game simulations…';
+  try{
+   const board=api.getBoard(),R=api.random,sim=frame.contentWindow.OxfordTournamentBenchmark;
+   let selectedStrategies,seeds,schedule,initialGames=[];
+   if(resume){
+    const saved=await getCheckpoint();if(!saved)throw new Error('No saved tournament checkpoint was found.');
+    if(saved.meta.buildVersion!==api.version)throw new Error('Saved tournament belongs to '+saved.meta.buildVersion+' but this page is '+api.version+'. Restore the matching build before resuming.');
+    selectedStrategies=saved.meta.selectedStrategies;seeds=saved.meta.seeds;
+    tournamentStrategies.forEach(s=>{const control=$('strategy-'+s);if(control)control.checked=selectedStrategies.includes(s);});
+    $('tournament-seeds').value=String(seeds.length);updateTournamentEstimate();
+    schedule=sim.buildSchedule(seeds,selectedStrategies);
+    if(schedule.length!==saved.meta.total)throw new Error('Saved tournament schedule no longer matches its recorded configuration.');
+    initialGames=saved.games;
+   }else{
+    selectedStrategies=getSelectedStrategies();
+    const seedPool=[20321202,20321203,20321204],seedCount=Number($('tournament-seeds').value)||3;
+    seeds=seedPool.slice(0,Math.max(1,Math.min(3,seedCount)));
+    schedule=sim.buildSchedule(seeds,selectedStrategies);
+    await checkpointClear();
+    await checkpointPut({key:'meta:'+CHECKPOINT_ID,value:{selectedStrategies,seeds,total:schedule.length,buildVersion:api.version,createdAt:new Date().toISOString()}});
+   }
+   const completedIds=new Set(initialGames.map(g=>g.id));
+   $('tournament-count').textContent=`${completedIds.size} / ${schedule.length} games`;$('tournament-pct').textContent=Math.round(completedIds.size/schedule.length*100)+'%';$('tournament-fill').style.width=(completedIds.size/schedule.length*100)+'%';
    const deck=[];board.hazardCards.forEach(c=>{for(let i=0;i<c.count;i++)deck.push({id:c.id,title:c.id,desc:'',effect:c.effect});});
    const createSnapshot=row=>{
     const rng=R.createStreams(row.seed*1009+Number(row.matchId.split('-').slice(1).join(''))),ids=board.stations.map(s=>s.id).filter(id=>id!=='sheldonian');
     for(let i=ids.length-1;i>0;i--){const j=rng.get('benchmark').nextInt(i+1);[ids[i],ids[j]]=[ids[j],ids[i]];}
     const cards=deck.map(c=>({...c}));for(let i=cards.length-1;i>0;i--){const j=rng.get('hazard').nextInt(i+1);[cards[i],cards[j]]=[cards[j],cards[i]];}
-    // The live game starts with two blockers per player. Use a shared seeded
-    // layout per matched group so seat permutations differ only by strategy.
     const initialBlockers=sim.initialBlockerLayout(board.stations.map(st=>st.id),6,rng.get('benchmark'));
     api.configure({seed:row.seed*1009+Number(row.matchId.split('-').slice(1).join('')),players:row.strategies.map((strategy,i)=>({id:`p${i+1}`,name:strategy,type:strategy.startsWith('legacy-')?strategy.slice(7):strategy,stationId:'sheldonian',currentLine:null,souvenirs:ids.slice(i*6,i*6+6).map(stationId=>({stationId,visited:false}))})),hazardDeck:cards,blockers:initialBlockers,initialBlockersLeft:[0,0,0]});
     return api.engineState.capture();
    };
-   tournamentReport=await sim.runBatch(schedule,createSnapshot,{maxTurns:360,maxTransitions:12000,batchSize:1,onProgress:p=>{
-    const pct=Math.round(p.completed/p.total*100);$('tournament-count').textContent=`${p.completed} / ${p.total} games`;$('tournament-pct').textContent=pct+'%';$('tournament-fill').style.width=pct+'%';$('tournament-status').textContent=`Completed ${p.completed} of ${p.total}`;
+   tournamentReport=await sim.runBatch(schedule,createSnapshot,{initialGames,maxTurns:360,maxTransitions:12000,batchSize:1,onProgress:async p=>{
+    await checkpointPut({key:`game:${CHECKPOINT_ID}:${p.game.id}`,value:p.game});
+    await checkpointPut({key:'meta:'+CHECKPOINT_ID,value:{selectedStrategies,seeds,total:schedule.length,completed:p.completed,buildVersion:api.version,updatedAt:new Date().toISOString()}});
+    const pct=Math.round(p.completed/p.total*100);$('tournament-count').textContent=`${p.completed} / ${p.total} games`;$('tournament-pct').textContent=pct+'%';$('tournament-fill').style.width=pct+'%';$('tournament-status').textContent=`Completed ${p.completed} of ${p.total}; checkpoint saved`;
    }});
-   $('download-tournament').disabled=false;$('tournament-status').textContent='Tournament complete';
-   $('tournament-summary').textContent=Object.entries(tournamentReport.summary.strategies).map(([name,x])=>`${name}: ${x.wins} wins / ${x.games} seats, ${x.averageSouvenirs.toFixed(2)} average Souvenirs, ${x.decisionTiming.count} decisions (mean ${x.decisionTiming.averageMs.toFixed(3)} ms, p95 ${x.decisionTiming.p95Ms.toFixed(3)} ms)`).join(' · ')+` · ${tournamentReport.summary.stalledGames}/${tournamentReport.summary.totalGames} stalled games.`;
-  }catch(e){$('tournament-status').textContent='Tournament stopped: '+e.message;}
-  finally{tournamentRunning=false;$('tournament').disabled=false;}
+   $('download-tournament').disabled=false;
+   const audit=tournamentReport.telemetryAudit;
+   $('tournament-status').textContent=audit?.passed?'Tournament complete — telemetry audit passed':'Tournament complete — telemetry audit requires attention';
+   $('tournament-summary').textContent=Object.entries(tournamentReport.summary.strategies).map(([name,x])=>`${name}: ${x.wins} wins / ${x.games} seats, ${x.averageSouvenirs.toFixed(2)} average Souvenirs, ${x.decisionTiming.count} decisions (mean ${x.decisionTiming.averageMs.toFixed(3)} ms, p95 ${x.decisionTiming.p95Ms.toFixed(3)} ms)`).join(' · ')+` · ${tournamentReport.summary.stalledGames}/${tournamentReport.summary.totalGames} stalled games · telemetry audit ${audit?.passed?'PASS':'CHECK'}.`;
+   await refreshCheckpointControls();
+  }catch(e){$('tournament-status').textContent='Tournament stopped: '+e.message+' Completed games are retained when checkpoint saving succeeded.';await refreshCheckpointControls();}
+  finally{tournamentRunning=false;$('tournament').disabled=!api||getSelectedStrategies().length<3;await refreshCheckpointControls();}
  }
+ $('resume-tournament').addEventListener('click',()=>runTournament(true));
+ $('discard-tournament').addEventListener('click',async()=>{if(!confirm('Discard all saved tournament progress in this browser?'))return;try{await checkpointClear();$('tournament-status').textContent='Saved tournament progress discarded.';await refreshCheckpointControls();}catch(e){$('tournament-status').textContent='Could not discard saved progress: '+e.message;}});
+ refreshCheckpointControls();
  function defineTests(){
   const board=api.getBoard();
   const engine=api.boardEngine;
@@ -1308,7 +1373,34 @@
    assert(['game-over','turn-limit'].includes(r.status),'Committed policy game failed: '+r.status);
    assert(r.policyDiagnostics&&Object.keys(r.policyDiagnostics).length===2,'Per-player commitment telemetry was not isolated.');
   });
-  test('Tournament schedule covers all 120 three-strategy matchups and six seat orders',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const rows=t.buildSchedule([7]);assert(rows.length===720,'Expected 120 trios × six seat orders, got '+rows.length);assert(new Set(rows.map(x=>x.strategies.join('|'))).size===720,'Seat permutations are missing or duplicated.');});
+  test('Tournament telemetry audit verifies event, setup, timing and route records',()=>{
+    const t=frame.contentWindow.OxfordTournamentBenchmark;
+    const game={id:1,strategies:['legacy-medium','advance-only','advance-threshold'],eventLog:[{action:'move'},{action:'resolve-hazard'}],
+     initialPublicState:{blockers:['st_antonys'],souvenirAllocationReplay:{method:'seeded shuffle',seed:123,matchId:'123-012'},hazardDeckOrder:['hazard-1'],randomStreamsAtStart:{benchmark:{state:1}}},
+     decisionTiming:[{strategy:'advance-only',elapsedMs:2}],routeCommitment:{'p1|advance-only':{assessments:[{committedOrder:['blackwells'],optimalOrder:['blackwells'],committedCost:3,optimalCost:3}],routeAdvances:1},'p2|advance-threshold':{assessments:[{committedOrder:['carfax'],optimalOrder:['carfax'],committedCost:4,optimalCost:4}],routeAdvances:0}}};
+    const report=t.auditTelemetry([game],game.strategies);
+    assert(report.passed,'Complete telemetry fixture failed audit: '+JSON.stringify(report.issues));
+    assert(report.eventCounts.move===1&&report.eventCounts['resolve-hazard']===1,'Event action counts were not extracted.');
+    assert(report.routeAssessmentCounts['advance-only']===1,'Route assessments were not counted.');
+    assert(report.checks.initialConditionsReproducible&&report.checks.decisionTimingsPresent,'Required audit checks were not reported.');
+   });
+   test('Tournament telemetry audit identifies missing reproducibility data',()=>{
+    const t=frame.contentWindow.OxfordTournamentBenchmark,report=t.auditTelemetry([{id:2,strategies:['a','b','c'],eventLog:[],decisionTiming:[],routeCommitment:{}}],['a','b','c']);
+    assert(!report.passed&&report.missing.initialPublicState===1,'Missing initial setup metadata was not detected.');
+   });
+   test('Tournament batch resumes from completed game IDs without rerunning them',async()=>{
+    const t=frame.contentWindow.OxfordTournamentBenchmark,host=frame.contentWindow,original=host.OxfordGameSimulation;
+    let calls=0;const snapshot={fields:{blockers:new Set(),players:[1,2,3].map(i=>({id:'p'+i,startStationId:'sheldonian',stationId:'sheldonian',souvenirs:[]})),hazardDeck:[]},random:{benchmark:{state:1}}};
+    host.OxfordGameSimulation={runGame:snap=>{calls++;return {status:'game-over',winner:'p1',turns:1,transitions:1,snapshot:snap,trace:[],policyDiagnostics:{}};}};
+    try{
+     const schedule=t.buildSchedule([9],['legacy-easy','legacy-medium','fresher']);
+     const partial=await t.runBatch(schedule.slice(0,2),()=>snapshot,{});
+     const resumed=await t.runBatch(schedule,()=>snapshot,{initialGames:partial.games});
+     assert(calls===6&&partial.games.length===2&&resumed.games.length===6,'Resume reran completed games or omitted remaining games.');
+     assert(resumed.telemetryAudit.passed,'Resumed tournament failed telemetry audit.');
+    }finally{host.OxfordGameSimulation=original;}
+   });
+   test('Tournament schedule covers all 120 three-strategy matchups and six seat orders',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const rows=t.buildSchedule([7]);assert(rows.length===720,'Expected 120 trios × six seat orders, got '+rows.length);assert(new Set(rows.map(x=>x.strategies.join('|'))).size===720,'Seat permutations are missing or duplicated.');});
   test('Tournament strategy selection produces complete reduced matched schedules',()=>{
    const t=frame.contentWindow.OxfordTournamentBenchmark,chosen=['legacy-easy','legacy-medium','fresher','don'];
    const rows=t.buildSchedule([7,8],chosen);

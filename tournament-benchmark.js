@@ -68,7 +68,13 @@
  }
  function runOne(snapshot,strategies,options={}){
   const assignment={};strategies.forEach((s,i)=>assignment[`p${i+1}`]=s);
-  const initialPublicState={blockers:[...(snapshot.fields.blockers||[])].sort(),playerStarts:snapshot.fields.players.map(p=>({id:p.id,stationId:p.stationId,line:p.currentLine||null}))};
+  const initialPublicState={
+   blockers:[...(snapshot.fields.blockers||[])].sort(),
+   playerStarts:snapshot.fields.players.map(p=>({id:p.id,stationId:p.stationId,line:p.currentLine||null})),
+   souvenirAllocationReplay:{method:'deterministic Fisher-Yates shuffle of non-Sheldonian station IDs; six consecutive destinations dealt to each seat',seed:options.setupSeed??null,matchId:options.matchId??null},
+   hazardDeckOrder:(snapshot.fields.hazardDeck||[]).map(card=>card.id),
+   randomStreamsAtStart:JSON.parse(JSON.stringify(snapshot.random||null))
+  };
   const timings=[],start=typeof performance!=='undefined'&&performance.now?performance.now():Date.now();
   const result=root.OxfordGameSimulation.runGame(snapshot,{policies:assignment,maxTurns:options.maxTurns||360,maxTransitions:options.maxTransitions||10000,onDecisionTiming:x=>timings.push(x)});
   const end=typeof performance!=='undefined'&&performance.now?performance.now():Date.now();
@@ -97,14 +103,49 @@
   });
   const runtimeValues=games.map(g=>g.gameRuntimeMs||0);return {strategies:out,gameStatuses:statuses,totalGames:games.length,stalledGames:games.filter(g=>g.stallDiagnostics?.gameStalled).length,totalGameRuntimeMs:runtimeValues.reduce((a,b)=>a+b,0),averageGameRuntimeMs:runtimeValues.length?runtimeValues.reduce((a,b)=>a+b,0)/runtimeValues.length:0};
  }
+ function auditTelemetry(games,selectedStrategies=[]){
+  const issues=[],eventCounts={},routeAssessmentCounts={},decisionCounts={},missing={eventLog:0,initialPublicState:0,decisionTiming:0,routeCommitment:0};
+  const required=[...new Set(selectedStrategies)];
+  games.forEach((g,index)=>{
+   const label=g.id??index;
+   if(!Array.isArray(g.eventLog)){missing.eventLog++;issues.push({game:label,field:'eventLog',reason:'missing chronological event array'});}
+   if(!g.initialPublicState||!Array.isArray(g.initialPublicState.blockers)||!g.initialPublicState.souvenirAllocationReplay||!Number.isFinite(g.initialPublicState.souvenirAllocationReplay.seed)||typeof g.initialPublicState.souvenirAllocationReplay.matchId!=='string'||!Array.isArray(g.initialPublicState.hazardDeckOrder)||!g.initialPublicState.randomStreamsAtStart){missing.initialPublicState++;issues.push({game:label,field:'initialPublicState',reason:'incomplete reproducibility metadata'});}
+   if(!Array.isArray(g.decisionTiming)){missing.decisionTiming++;issues.push({game:label,field:'decisionTiming',reason:'missing decision timing array'});}
+   if(!g.routeCommitment||typeof g.routeCommitment!=='object'){missing.routeCommitment++;issues.push({game:label,field:'routeCommitment',reason:'missing route telemetry object'});}
+   (g.eventLog||[]).forEach(e=>{eventCounts[e.action]=(eventCounts[e.action]||0)+1;});
+   (g.decisionTiming||[]).forEach(d=>{decisionCounts[d.strategy]=(decisionCounts[d.strategy]||0)+1;});
+   Object.entries(g.routeCommitment||{}).forEach(([key,value])=>{
+    const strategy=key.split('|').slice(1).join('|');
+    routeAssessmentCounts[strategy]=(routeAssessmentCounts[strategy]||0)+(value?.assessments||[]).length;
+   });
+  });
+  const absentStrategies=required.filter(s=>!games.some(g=>(g.strategies||[]).includes(s)));
+  const routeStrategies=required.filter(s=>['route-planner','committed-route-planner','advance-only','advance-threshold'].includes(s));
+  const missingRouteAssessments=routeStrategies.filter(s=>!(routeAssessmentCounts[s]>0));
+  missingRouteAssessments.forEach(strategy=>issues.push({field:'routeCommitment.assessments',strategy,reason:'selected route strategy produced no exported route assessments'}));
+  return {schema:'oxford-ai-telemetry-audit-v1',gamesAudited:games.length,passed:issues.length===0,issues,missing,absentStrategies,missingRouteAssessments,eventCounts,decisionCounts,routeAssessmentCounts,
+   checks:{eventHistoryPreserved:missing.eventLog===0,initialConditionsReproducible:missing.initialPublicState===0,decisionTimingsPresent:missing.decisionTiming===0,routeTelemetryContainerPresent:missing.routeCommitment===0,selectedStrategiesRepresented:absentStrategies.length===0,routeAssessmentsPresent:missingRouteAssessments.length===0}};
+ }
  async function runBatch(schedule,createSnapshot,options={}){
-  const games=[],batchSize=Math.max(1,options.batchSize||1),onProgress=options.onProgress||(()=>{});
+  const games=[...(options.initialGames||[])],completedIds=new Set(games.map(g=>g.id)),batchSize=Math.max(1,options.batchSize||1),onProgress=options.onProgress||(()=>{});
   for(let i=0;i<schedule.length;i++){
-   const row=schedule[i],snapshot=createSnapshot(row),result=runOne(snapshot,row.strategies,options);games.push({...row,...result});
-   onProgress({completed:i+1,total:schedule.length,game:games[games.length-1]});
+   const row=schedule[i];if(completedIds.has(row.id))continue;
+   const snapshot=createSnapshot(row),setupSeed=row.seed*1009+Number(row.matchId.split('-').slice(1).join('')),result=runOne(snapshot,row.strategies,{...options,setupSeed,matchId:row.matchId}),game={...row,...result};games.push(game);completedIds.add(row.id);
+   await onProgress({completed:games.length,total:schedule.length,game,index:i});
    if((i+1)%batchSize===0) await new Promise(resolve=>setTimeout(resolve,0));
   }
-  return {schema:'oxford-ai-tournament-v6',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 30.1 — Milestone 3.5.5.1',randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams; source/build version is recorded for reproducibility.',method:'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},timingDefinition:'Decision timing measures synchronous policy-selector execution only, excluding game simulation, observation construction and rendering. gameRuntimeMs is measured once per game and is not attributed to individual strategies.',diagnosticDefinition:'Post-game diagnostics use each player’s own nearest-objective distance and blocker-aware reachability, plus public blocker layout and movement outcomes. Each matched game begins with six seeded legal blockers; Souvenir destinations remain eligible. Hazard traces preserve the card effect before resolution so MOVE_ALL_BLOCKERS exposure is attributed correctly. New diagnostic fields contain distances/counts and public player positions, not target lists; the existing game-event trace retains its normal movement/collection station IDs. No unvisited opponent target IDs are added. Six-dependent entrapment means both directions from a non-interchange are blocked before the next reachable interchange; it is reported separately from AI progress. Strategy summaries aggregate progress, blocker-constraint metrics and Hard AI search-budget fallbacks. Route Planner uses exact Held-Karp ordering of the current player’s own remaining Souvenirs followed by the Sheldonian; it receives no opponent Souvenir station IDs. Committed Route Planner maintains per-player/game serialisable target/order memory and switches only when the estimated remaining tour improves by at least 15% (minimum one cost unit), or when its target is no longer valid. Advance-only and Advance + threshold preserve the remaining route suffix after collecting the current target; the latter permits a material switch at the configured threshold. Their telemetry separates route advancement from route replacement.',strategies:[...new Set(schedule.flatMap(x=>x.strategies))],selectedStrategies:[...new Set(schedule.flatMap(x=>x.strategies))],seeds:[...new Set(schedule.map(x=>x.seed))],scheduleDefinition:{threePlayerCombinations:true,seatPermutationsPerCombination:6,gameCount:schedule.length},games,summary:aggregate(games,[...new Set(schedule.flatMap(x=>x.strategies))])};
+  games.sort((a,b)=>a.id-b.id);
+  const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
+  const report={schema:'oxford-ai-tournament-v7',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 31.0 — Milestone 3.5.6 Telemetry Audit and Resumable Tournament',
+   randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
+   method:'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
+   initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},
+   timingDefinition:'Decision timing measures synchronous policy-selector execution only, excluding game simulation, observation construction and rendering. gameRuntimeMs is measured once per game and is not attributed to individual strategies.',
+   diagnosticDefinition:'Each game retains its full chronological event log, including movement and collection events, Hazard effects and blocker changes. Initial setup metadata preserves a deterministic replay recipe for the Souvenir allocation without exporting unvisited opponent target IDs, plus the exact Hazard deck order, initial blockers, player starts and named RNG stream states. Per-policy route diagnostics retain ordered committed and optimal routes, costs, savings, assessment context, advancement and replacement counters. The export is for offline analysis; it does not change AI observations or expose information to a policy during play.',
+   strategies:selected,selectedStrategies:selected,seeds:[...new Set(schedule.map(x=>x.seed))],
+   scheduleDefinition:{threePlayerCombinations:true,seatPermutationsPerCombination:6,gameCount:schedule.length,completedGameCount:games.length,canResumeFromCompletedGameIds:true},
+   games,summary:aggregate(games,selected),telemetryAudit:auditTelemetry(games,selected)};
+  return report;
  }
- root.OxfordTournamentBenchmark=Object.freeze({STRATEGIES,buildSchedule,runOne,aggregate,runBatch,decisionSummary,diagnose,initialBlockerLayout});
+ root.OxfordTournamentBenchmark=Object.freeze({STRATEGIES,buildSchedule,runOne,aggregate,runBatch,decisionSummary,diagnose,initialBlockerLayout,auditTelemetry});
 })(typeof window!=='undefined'?window:globalThis);
