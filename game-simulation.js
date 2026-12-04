@@ -227,7 +227,7 @@
     // One policy instance (and therefore one private commitment memory) per player/strategy/game.
     const policyInstances={};
     const gameConfig={...config,policyInstances};
-    const policyDiagnostics=()=>Object.fromEntries(Object.entries(policyInstances).filter(([,p])=>['committed-route-planner','advance-only','advance-threshold'].includes(p?.policyName)).map(([key,p])=>{const m=p.memory;return [key,{policyName:p.policyName,routeChanges:m.routeChanges,materialSwitches:m.materialSwitches,forcedReplans:m.forcedReplans,reassessments:m.reassessments,blockerReassessments:m.blockerReassessments||0,positionReplans:m.positionReplans,routeAdvances:m.routeAdvances||0,switchReasons:m.switchReasons.slice(),assessments:m.assessments.map(x=>({...x,committedOrder:x.committedOrder.slice(),optimalOrder:x.optimalOrder.slice()}))}];}));
+    const policyDiagnostics=()=>Object.fromEntries(Object.entries(policyInstances).filter(([,p])=>['committed-route-planner','advance-only','advance-threshold'].includes(p?.policyName)).map(([key,p])=>{const m=p.memory;return [key,{policyName:p.policyName,routeChanges:m.routeChanges,materialSwitches:m.materialSwitches,forcedReplans:m.forcedReplans,reassessments:m.reassessments,blockerReassessments:m.blockerReassessments||0,positionReplans:m.positionReplans,routeAdvances:m.routeAdvances||0,suppressedNoOpMoves:m.suppressedNoOpMoves||0,switchReasons:m.switchReasons.slice(),assessments:m.assessments.map(x=>({...x,committedOrder:x.committedOrder.slice(),optimalOrder:x.optimalOrder.slice()}))}];}));
     const limit=config.maxTurns||500;
     while(turns<limit && current.fields.phase!=='GAME_OVER'){
       const result=runTurn(current,{...gameConfig,stopAfterTurn:true,simulationTurn:turns+1});

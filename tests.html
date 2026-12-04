@@ -19,7 +19,7 @@
 <div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 720 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Completed games are checkpointed in this browser so an interrupted tournament can be resumed.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.7.1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.7.1"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.8"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.8"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -1452,6 +1452,29 @@
    const last=policy.memory.assessments.at(-1);
    assert(last.reason==='target-collected-advance'&&JSON.stringify(last.committedOrder)===JSON.stringify(original.slice(1)),'Collecting the current target did not preserve the remaining route suffix.');
    assert(policy.memory.routeAdvances===1&&policy.memory.routeChanges===0&&policy.memory.materialSwitches===0,'Route advancement was incorrectly counted as a route replacement.');
+  });
+  test('Advancing policies suppress same-station same-line no-ops when a positive move is legal',()=>{
+   configure({players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}],recentStations:['sheldonian']},{id:'b',type:'easy',stationId:'carfax',souvenirs:[]}]});
+   const snap=api.engineState.capture(),policy=api.aiPolicies.createAdvancingRoutePolicy('advance-only');
+   const moves=[{stationId:'sheldonian',lineId:'green',steps:0},{stationId:'blackwells',lineId:'green',steps:1}];
+   const chosen=policy('move',api.gameSimulation.observation(snap,'a'),{moves});
+   assert(chosen.stationId!=='sheldonian','A same-station, same-line no-op was selected despite a positive-distance legal move.');
+   assert(policy.memory.suppressedNoOpMoves===1,'The suppressed no-op was not counted exactly once.');
+  });
+  test('Advancing policies retain zero-step interchange line changes as legal candidates',()=>{
+   configure({players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}],recentStations:['sheldonian']},{id:'b',type:'easy',stationId:'carfax',souvenirs:[]}]});
+   const snap=api.engineState.capture(),policy=api.aiPolicies.createAdvancingRoutePolicy('advance-threshold');
+   const moves=[{stationId:'sheldonian',lineId:'green',steps:0},{stationId:'sheldonian',lineId:'magenta',steps:0},{stationId:'blackwells',lineId:'green',steps:1}];
+   const chosen=policy('move',api.gameSimulation.observation(snap,'a'),{moves});
+   assert(policy.memory.suppressedNoOpMoves===1,'The same-line no-op should be suppressed, but the interchange line change must remain eligible.');
+   assert(chosen.lineId==='magenta'||chosen.stationId==='blackwells','The selector returned a move outside the filtered legal candidates.');
+  });
+  test('Advancing policies may stay put when no positive-distance legal move exists',()=>{
+   configure({players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false}],recentStations:['sheldonian']},{id:'b',type:'easy',stationId:'carfax',souvenirs:[]}]});
+   const snap=api.engineState.capture(),policy=api.aiPolicies.createAdvancingRoutePolicy('advance-only');
+   const moves=[{stationId:'sheldonian',lineId:'green',steps:0}];
+   const chosen=policy('move',api.gameSimulation.observation(snap,'a'),{moves});
+   assert(chosen.stationId==='sheldonian'&&policy.memory.suppressedNoOpMoves===0,'A necessary stay-in-place move was incorrectly suppressed.');
   });
   test('Advance + threshold policy exposes independent threshold configuration',()=>{
    const policy=api.aiPolicies.createAdvancingRoutePolicy('advance-threshold',{switchThreshold:0.2});

@@ -95,7 +95,7 @@
  }
  function aggregate(games,selectedStrategies=null){
   const included=selectedStrategies||[...new Set([...STRATEGIES,...games.flatMap(g=>[...(g.players||[]).map(p=>p.strategy),...(g.decisionTiming||[]).map(x=>x.strategy),...Object.keys(g.routeCommitment||{}).map(k=>k.split('|').slice(1).join('|'))])])];
-  const out={};included.forEach(s=>out[s]={games:0,wins:0,completed:0,incomplete:0,turnsTotal:0,souvenirsTotal:0,decisionTiming:decisionSummary([]),decisionTypes:{},hardSearchBudgetFallbacks:0,objectiveProgress:{improved:0,worsened:0,unchanged:0,targetSetChanged:0},blockerConstraint:{movementObservations:0,sixDependentMoves:0,partiallyConstrainedMoves:0,sixDependentTurns:0,moveAllBlockerHazards:0,sixDependentAtNextMoveAfterMoveAll:0,sixDependentEntrances:0,sixDependentEscapes:0,blockedObjectiveObservations:0,observationsWithNoReachableObjective:0},routeCommitment:{routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,blockerReassessments:0,positionReplans:0,routeAdvances:0,games:0}});
+  const out={};included.forEach(s=>out[s]={games:0,wins:0,completed:0,incomplete:0,turnsTotal:0,souvenirsTotal:0,decisionTiming:decisionSummary([]),decisionTypes:{},hardSearchBudgetFallbacks:0,objectiveProgress:{improved:0,worsened:0,unchanged:0,targetSetChanged:0},blockerConstraint:{movementObservations:0,sixDependentMoves:0,partiallyConstrainedMoves:0,sixDependentTurns:0,moveAllBlockerHazards:0,sixDependentAtNextMoveAfterMoveAll:0,sixDependentEntrances:0,sixDependentEscapes:0,blockedObjectiveObservations:0,observationsWithNoReachableObjective:0},routeCommitment:{routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,blockerReassessments:0,positionReplans:0,routeAdvances:0,suppressedNoOpMoves:0,games:0}});
   const samples={};included.forEach(s=>samples[s]=[]);
   const statuses={};games.forEach(g=>{
    statuses[g.status]=(statuses[g.status]||0)+1;
@@ -103,7 +103,7 @@
    (g.stallDiagnostics?.players||[]).forEach(row=>{const a=out[row.strategy];if(!a)return;const p=row.objectiveProgress||{},b=row.blockerConstraint||{};Object.keys(a.objectiveProgress).forEach(k=>a.objectiveProgress[k]+=p[k]||0);Object.keys(a.blockerConstraint).forEach(k=>{if(k!=='movementObservations')a.blockerConstraint[k]+=b[k]||0;});a.blockerConstraint.movementObservations+=row.moveCount||0;});
    Object.entries(g.routeCommitment||{}).forEach(([key,m])=>{
     const strategy=key.split('|').slice(1).join('|'),a=out[strategy];if(!a)return;
-    a.routeCommitment.games++;['routeChanges','materialSwitches','forcedReplans','reassessments','blockerReassessments','positionReplans','routeAdvances'].forEach(k=>a.routeCommitment[k]+=m[k]||0);
+    a.routeCommitment.games++;['routeChanges','materialSwitches','forcedReplans','reassessments','blockerReassessments','positionReplans','routeAdvances','suppressedNoOpMoves'].forEach(k=>a.routeCommitment[k]+=m[k]||0);
    });
    (g.decisionTiming||[]).forEach(x=>{if(samples[x.strategy])samples[x.strategy].push(x);if(x.strategy==='legacy-hard'&&x.metadata?.fallbackUsed&&out[x.strategy])out[x.strategy].hardSearchBudgetFallbacks++;});
   });
@@ -111,7 +111,7 @@
    a.winRate=a.games?a.wins/a.games:0;a.averageSouvenirs=a.games?a.souvenirsTotal/a.games:0;a.averageTurns=a.games?a.turnsTotal/a.games:0;
    const p=a.objectiveProgress;p.comparableMoves=p.improved+p.worsened+p.unchanged;p.improvementRate=p.comparableMoves?p.improved/p.comparableMoves:0;p.worseningRate=p.comparableMoves?p.worsened/p.comparableMoves:0;
    const b=a.blockerConstraint;b.sixDependentMoveRate=b.movementObservations?b.sixDependentMoves/b.movementObservations:0;b.moveAllNextObservationEntrapmentRate=b.moveAllBlockerHazards?b.sixDependentAtNextMoveAfterMoveAll/b.moveAllBlockerHazards:0;
-   const rc=a.routeCommitment;rc.averageRouteChangesPerGame=rc.games?rc.routeChanges/rc.games:0;rc.averageRouteAdvancesPerGame=rc.games?rc.routeAdvances/rc.games:0;rc.materialSwitchRate=rc.routeChanges?rc.materialSwitches/rc.routeChanges:0;
+   const rc=a.routeCommitment;rc.averageRouteChangesPerGame=rc.games?rc.routeChanges/rc.games:0;rc.averageRouteAdvancesPerGame=rc.games?rc.routeAdvances/rc.games:0;rc.averageSuppressedNoOpMovesPerGame=rc.games?rc.suppressedNoOpMoves/rc.games:0;rc.materialSwitchRate=rc.routeChanges?rc.materialSwitches/rc.routeChanges:0;
    const rows=samples[s]||[];a.decisionTiming=decisionSummary(rows.map(x=>x.elapsedMs));const types={};rows.forEach(x=>(types[x.decisionType]??=[]).push(x.elapsedMs));Object.entries(types).forEach(([k,v])=>a.decisionTypes[k]=decisionSummary(v));
   });
   const runtimeValues=games.map(g=>g.gameRuntimeMs||0);return {strategies:out,gameStatuses:statuses,totalGames:games.length,stalledGames:games.filter(g=>g.stallDiagnostics?.gameStalled).length,totalGameRuntimeMs:runtimeValues.reduce((a,b)=>a+b,0),averageGameRuntimeMs:runtimeValues.length?runtimeValues.reduce((a,b)=>a+b,0)/runtimeValues.length:0};
@@ -186,7 +186,7 @@
   }
   games.sort((a,b)=>a.id-b.id);
   const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
-  const report={schema:'oxford-ai-tournament-v9',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 32.0 — Milestone 3.5.7 Counterfactual Route Decision Diagnostics',
+  const report={schema:'oxford-ai-tournament-v9',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 33.0 — Milestone 3.5.8 Route Movement Selection Correction',
    randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
    method:'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
    initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},

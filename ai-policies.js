@@ -232,7 +232,7 @@
   const allowMaterialSwitch=mode==='advance-threshold';
   const memory={target:null,order:[],lastStation:null,lastBlockerSignature:'',lastRouteCost:null,
    routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,blockerReassessments:0,positionReplans:0,routeAdvances:0,
-   targetHistory:[],switchReasons:[],assessments:[]};
+   targetHistory:[],switchReasons:[],assessments:[],suppressedNoOpMoves:0};
   const routeCostForOrder=(view,from,order,startLine)=>{
    const blockers=view.fields.blockers||[];let at=from,line=startLine,cost=0;
    for(const target of order.concat(['sheldonian'])){cost+=B.blockerAwareDist(at,target,line,blockers);at=target;line=null;}
@@ -288,7 +288,17 @@
   const policy=(type,view,opts)=>{
    if(type==='move'){
     const {p,goals,order,target}=update(view),f=view.fields,recent=p.recentStations||[];
-    return opts.moves.map(move=>{
+    const legalMoves=opts.moves||[];
+    // A true no-op is staying at the same station on the same line. Do not
+    // let route-cost arithmetic select it when any legal move makes progress.
+    // Zero-step interchange changes remain eligible because the line changes.
+    const hasPositiveDistance=legalMoves.some(move=>move.steps>0||move.stationId!==p.stationId);
+    const candidates=hasPositiveDistance?legalMoves.filter(move=>{
+     const noOp=move.stationId===p.stationId&&(move.lineId||p.currentLine)===(p.currentLine||null)&&!(move.steps>0);
+     if(noOp)memory.suppressedNoOpMoves++;
+     return !noOp;
+    }):legalMoves;
+    return candidates.map(move=>{
      const result=routeCostForOrder(view,move.stationId,order.filter(x=>x!==move.stationId),move.lineId||p.currentLine);
      const hit=goals.includes(move.stationId),revisit=recent.includes(move.stationId),reverse=recent.length>1&&recent[recent.length-2]===move.stationId;
      const targetDistance=B.blockerAwareDist(move.stationId,target,move.lineId||p.currentLine,f.blockers||[]);
@@ -297,7 +307,7 @@
    }
    return choose('route-planner',type,view,opts);
   };
-  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:'3.5.6.1'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold}});
+  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:'3.5.8'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold}});
   return policy;
  }
 
