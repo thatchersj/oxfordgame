@@ -9,7 +9,7 @@
 <body><main class="wrap">
 <h1>The Oxford Game — Automated Test Runner</h1>
 <div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules and turn flow. AI diagnostics run independently in a separate game instance. It does not start or alter a normal game.</div>
-<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="copy-failed" class="secondary" disabled>Copy failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button><label for="tournament-seeds" class="foot">Independent seeds</label><select id="tournament-seeds" aria-label="Independent tournament seeds"><option value="1">1 seed</option><option value="2">2 seeds</option><option value="3">3 seeds</option></select><button id="tournament" class="secondary" disabled>Run matched AI tournament</button><button id="resume-tournament" class="secondary" disabled>Resume saved tournament</button><button id="discard-tournament" class="secondary" disabled>Discard saved progress</button><button id="download-tournament" class="secondary" disabled>Export tournament results</button></div>
+<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="copy-failed" class="secondary" disabled>Copy failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button><label for="tournament-seed-set" class="foot">Seed set</label><select id="tournament-seed-set" aria-label="Tournament seed set"><option value="initial">Original batch (20321202–04)</option><option value="replication">Independent replication (20321205–07)</option></select><label for="tournament-seeds" class="foot">Seeds to run</label><select id="tournament-seeds" aria-label="Number of tournament seeds"><option value="1">1 seed</option><option value="2">2 seeds</option><option value="3">3 seeds</option></select><button id="tournament" class="secondary" disabled>Run matched AI tournament</button><button id="resume-tournament" class="secondary" disabled>Resume saved tournament</button><button id="discard-tournament" class="secondary" disabled>Discard saved progress</button><button id="download-tournament" class="secondary" disabled>Export tournament results</button></div>
 <section class="panel" id="tournament-selection">
 <b>Strategies included in tournament:</b>
 <div class="toolbar" style="margin:10px 0"><button id="strategy-all" class="secondary" type="button">Select all</button><button id="strategy-route-set" class="secondary" type="button">Route diagnostic set</button><button id="strategy-none" class="secondary" type="button">Clear selection</button></div>
@@ -19,7 +19,7 @@
 <div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 1,716 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Completed games are checkpointed in this browser so an interrupted tournament can be resumed.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.11.1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.11.1"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.12"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.12"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -116,6 +116,7 @@
   $('strategy-route-set').addEventListener('click',()=>{const set=['advance-only','advance-replan','advance-threshold-05','advance-threshold','advance-threshold-30'];tournamentStrategies.forEach(s=>$('strategy-'+s).checked=set.includes(s));$('tournament-seeds').value='3';updateTournamentEstimate();});
   $('strategy-none').addEventListener('click',()=>{tournamentStrategies.forEach(s=>$('strategy-'+s).checked=false);updateTournamentEstimate();});
   $('tournament-seeds').addEventListener('change',updateTournamentEstimate);
+  $('tournament-seed-set').addEventListener('change',updateTournamentEstimate);
   updateTournamentEstimate();
  }
  buildStrategySelector();
@@ -170,13 +171,15 @@
     if(saved.meta.buildVersion!==api.version)throw new Error('Saved tournament belongs to '+saved.meta.buildVersion+' but this page is '+api.version+'. Restore the matching build before resuming.');
     selectedStrategies=saved.meta.selectedStrategies;seeds=saved.meta.seeds;
     tournamentStrategies.forEach(s=>{const control=$('strategy-'+s);if(control)control.checked=selectedStrategies.includes(s);});
-    $('tournament-seeds').value=String(seeds.length);updateTournamentEstimate();
+    $('tournament-seeds').value=String(seeds.length);
+    $('tournament-seed-set').value=seeds[0]===20321205?'replication':'initial';updateTournamentEstimate();
     schedule=sim.buildSchedule(seeds,selectedStrategies);
     if(schedule.length!==saved.meta.total)throw new Error('Saved tournament schedule no longer matches its recorded configuration.');
     initialGames=saved.games;
    }else{
     selectedStrategies=getSelectedStrategies();
-    const seedPool=[20321202,20321203,20321204],seedCount=Number($('tournament-seeds').value)||3;
+    const seedPools={initial:[20321202,20321203,20321204],replication:[20321205,20321206,20321207]};
+    const seedPool=seedPools[$('tournament-seed-set').value]||seedPools.initial,seedCount=Number($('tournament-seeds').value)||3;
     seeds=seedPool.slice(0,Math.max(1,Math.min(3,seedCount)));
     schedule=sim.buildSchedule(seeds,selectedStrategies);
     await checkpointClear();
