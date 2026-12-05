@@ -43,8 +43,12 @@
   return planRoute(from,goals,dist);
  }
  function routeCostFrom(view,stationId,goals,startLine=null){
+  const collected=(goals||[]).includes(stationId);
   const left=(goals||[]).filter(id=>id!==stationId);
-  return {plan:routePlanFrom(view,stationId,left,startLine),collected:(goals||[]).includes(stationId)};
+  // Once this candidate collects an objective, score the remaining route from
+  // the post-collection state. Later route legs are planned without carrying
+  // the incoming-line restriction, just as routePlanFrom does after its first leg.
+  return {plan:routePlanFrom(view,stationId,left,collected?null:startLine),collected};
  }
  function routePlannerMove(view,options){
   const f=view.fields,p=f.players[f.currentIdx],goals=remaining(p);
@@ -206,8 +210,9 @@
    if(type==='move'){
     const {p,goals,order,target}=update(view),f=view.fields,recent=p.recentStations||[];
     return opts.moves.map(move=>{
-     const result=routeCostForOrder(view,move.stationId,order.filter(x=>x!==move.stationId),move.lineId||p.currentLine);
-     const hit=goals.includes(move.stationId),revisit=recent.includes(move.stationId);
+     const hit=goals.includes(move.stationId);
+     const result=routeCostForOrder(view,move.stationId,order.filter(x=>x!==move.stationId),hit?null:(move.lineId||p.currentLine));
+     const revisit=recent.includes(move.stationId);
      const reverse=recent.length>1&&recent[recent.length-2]===move.stationId;
      const targetDistance=B.blockerAwareDist(move.stationId,target,move.lineId||p.currentLine,f.blockers||[]);
      const score=-result*100+(hit?80:0)-targetDistance*3-(revisit?4:0)-(reverse?8:0)+move.steps*.02;
@@ -218,7 +223,7 @@
    // planner remains the evaluator for legal destination options.
    return choose('route-planner',type,view,opts);
   };
-  Object.defineProperties(policy,{policyName:{value:'committed-route-planner'},policyVersion:{value:'3.5.3'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold}});
+  Object.defineProperties(policy,{policyName:{value:'committed-route-planner'},policyVersion:{value:'3.5.13'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold}});
   return policy;
  }
 
@@ -326,15 +331,16 @@
      return !noOp;
     }):legalMoves;
     return candidates.map(move=>{
-     const result=routeCostForOrder(view,move.stationId,order.filter(x=>x!==move.stationId),move.lineId||p.currentLine);
-     const hit=goals.includes(move.stationId),revisit=recent.includes(move.stationId),reverse=recent.length>1&&recent[recent.length-2]===move.stationId;
+     const hit=goals.includes(move.stationId);
+     const result=routeCostForOrder(view,move.stationId,order.filter(x=>x!==move.stationId),hit?null:(move.lineId||p.currentLine));
+     const revisit=recent.includes(move.stationId),reverse=recent.length>1&&recent[recent.length-2]===move.stationId;
      const targetDistance=B.blockerAwareDist(move.stationId,target,move.lineId||p.currentLine,f.blockers||[]);
      return {move,score:-result*100+(hit?80:0)-targetDistance*3-(revisit?4:0)-(reverse?8:0)+move.steps*.02};
     }).sort((a,b)=>b.score-a.score||b.move.steps-a.move.steps||stable(a.move.stationId,b.move.stationId))[0]?.move;
    }
    return choose('route-planner',type,view,opts);
   };
-  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:'3.5.11'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold},replanEveryAssessment:{value:replanEveryAssessment}});
+  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:'3.5.13'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold},replanEveryAssessment:{value:replanEveryAssessment}});
   return policy;
  }
 
