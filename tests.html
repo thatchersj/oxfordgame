@@ -19,7 +19,7 @@
 <div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 720 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Completed games are checkpointed in this browser so an interrupted tournament can be resumed.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.9"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.9"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.10"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.10"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -1375,6 +1375,25 @@
    assert(a.reason==='initial-plan'&&Array.isArray(a.committedOrder)&&Array.isArray(a.optimalOrder),'Initial route assessment was not recorded.');
    assert(Array.isArray(a.previousCommittedOrder)&&Array.isArray(a.previousRemainingCommittedOrder)&&a.previousTarget===null&&a.previousCommitmentCost===null,'Prior commitment baseline was not recorded.');
    assert(typeof a.blockerChanged==='boolean'&&typeof a.positionChanged==='boolean'&&typeof a.objectiveSetChanged==='boolean'&&typeof a.commitmentOrderChanged==='boolean','Route transition flags were not recorded.');
+  });
+  test('Advancing route diagnostics track actual objectives independently of reachable route subsets',()=>{
+   const policy=api.aiPolicies.createAdvancingRoutePolicy('advance-only');
+   const player={id:'p1',stationId:'sheldonian',currentLine:'green',recentStations:[],souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}]};
+   const view=(turn,blockers)=>({fields:{turn,currentIdx:0,blockers:new Set(blockers),players:[player]}});
+   const assess=(turn,blockers)=>policy('move',view(turn,blockers),{moves:[]});
+   assess(1,['bodleian']);
+   let a=policy.memory.assessments.at(-1);
+   assert(a.objectiveSetChanged===false&&a.previousRemainingObjectiveCount===null&&a.currentRemainingObjectiveCount===2,'Initial objective-set baseline is incorrect.');
+   assert(!a.committedOrder.includes('bodleian'),'Blocked objective unexpectedly entered the reachable commitment.');
+   assess(2,['bodleian']);a=policy.memory.assessments.at(-1);
+   assert(a.objectiveSetChanged===false&&a.previousRemainingObjectiveCount===2&&a.currentRemainingObjectiveCount===2,'Unchanged objectives were mistaken for a changed set when the route covered only reachable objectives.');
+   assess(3,[]);a=policy.memory.assessments.at(-1);
+   assert(a.objectiveSetChanged===false&&a.blockerChanged===true&&a.currentRemainingObjectiveCount===2,'A newly reachable objective was incorrectly treated as a collected/changed objective.');
+   player.stationId='blackwells';player.souvenirs[0].visited=true;
+   assess(4,[]);a=policy.memory.assessments.at(-1);
+   assert(a.objectiveSetChanged===true&&a.previousRemainingObjectiveCount===2&&a.currentRemainingObjectiveCount===1,'Collecting an objective was not detected.');
+   assess(5,[]);a=policy.memory.assessments.at(-1);
+   assert(a.objectiveSetChanged===false&&a.previousRemainingObjectiveCount===1&&a.currentRemainingObjectiveCount===1,'A stable post-collection objective set was reported as changed again.');
   });
   test('Committed Route Planner retains isolated memory for each player through a full game',()=>{
    const hazardDeck=board.hazardCards.flatMap(card=>Array.from({length:card.count},(_,i)=>({id:`commitment-${card.id}-${i}`,title:card.id,desc:'',effect:card.effect})));

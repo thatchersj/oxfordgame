@@ -232,7 +232,8 @@
   const allowMaterialSwitch=mode==='advance-threshold';
   const memory={target:null,order:[],lastStation:null,lastBlockerSignature:'',lastRouteCost:null,
    routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,blockerReassessments:0,positionReplans:0,routeAdvances:0,
-   targetHistory:[],switchReasons:[],assessments:[],suppressedNoOpMoves:0,commitmentSinceTurn:null};
+   targetHistory:[],switchReasons:[],assessments:[],suppressedNoOpMoves:0,commitmentSinceTurn:null,
+   lastObjectiveSetSignature:null,lastRemainingObjectiveCount:null};
   const routeCostForOrder=(view,from,order,startLine)=>{
    const blockers=view.fields.blockers||[];let at=from,line=startLine,cost=0;
    for(const target of order.concat(['sheldonian'])){cost+=B.blockerAwareDist(at,target,line,blockers);at=target;line=null;}
@@ -246,6 +247,8 @@
    const previousCommittedOrder=memory.order.slice(),previousRemainingCommittedOrder=memory.order.filter(id=>goals.includes(id)),previousTarget=memory.target;
    const previousBlockerSignature=memory.lastBlockerSignature;
    const previousPosition=memory.lastStation;
+   const previousObjectiveSetSignature=memory.lastObjectiveSetSignature;
+   const previousRemainingObjectiveCount=memory.lastRemainingObjectiveCount;
    const hadPlan=!!memory.target||memory.order.length>0;
    const previousCommitmentCost=hadPlan?routeCostForOrder(view,p.stationId,previousRemainingCommittedOrder,p.currentLine):null;
    const previousCommitmentAgeTurns=Number.isInteger(memory.commitmentSinceTurn)&&Number.isInteger(f.turn)?Math.max(0,f.turn-memory.commitmentSinceTurn):null;
@@ -285,19 +288,21 @@
    const optimalCost=Number.isFinite(optimal.cost)?optimal.cost:routeCostForOrder(view,p.stationId,optimal.order,p.currentLine);
    const blockerChanged=!!previousBlockerSignature&&previousBlockerSignature!==blockerSignature;
    const positionChanged=!!previousPosition&&previousPosition!==p.stationId;
-   const previousObjectiveSet=previousCommittedOrder.filter(id=>goals.includes(id)).sort(stable).join('|');
-   const currentObjectiveSet=goals.slice().sort(stable).join('|');
-   const objectiveSetChanged=hadPlan&&previousObjectiveSet!==currentObjectiveSet;
+   // Track the actual remaining objective set independently of the committed
+   // route: a route may intentionally contain only currently reachable goals.
+   const currentObjectiveSetSignature=goals.slice().sort(stable).join('|');
+   const objectiveSetChanged=previousObjectiveSetSignature!==null&&previousObjectiveSetSignature!==currentObjectiveSetSignature;
    if(memory.commitmentSinceTurn===null||commitmentOrderChanged)memory.commitmentSinceTurn=Number.isInteger(f.turn)?f.turn:null;
    memory.assessments.push({playerId:p.id,turn:f.turn||null,position:p.stationId,line:p.currentLine||null,
-    remainingObjectiveCount:goals.length,previousTarget,previousCommittedOrder,previousRemainingCommittedOrder,previousCommitmentCost,previousCommitmentAgeTurns,
+    remainingObjectiveCount:goals.length,previousRemainingObjectiveCount:previousRemainingObjectiveCount===null?null:previousRemainingObjectiveCount,
+    currentRemainingObjectiveCount:goals.length,previousTarget,previousCommittedOrder,previousRemainingCommittedOrder,previousCommitmentCost,previousCommitmentAgeTurns,
     previousTargetReachable:!!(previousTarget&&goals.includes(previousTarget)&&openPathReachable(p.stationId,previousTarget,p.currentLine,blockers)),
     blockerChanged,positionChanged,objectiveSetChanged,commitmentOrderChanged,
     committedOrder:order.slice(),optimalOrder:(optimal.order||[]).slice(),
     committedCost:committedCostNow,optimalCost,absoluteImprovement:committedCostNow-optimalCost,
     relativeImprovement:committedCostNow>0?(committedCostNow-optimalCost)/committedCostNow:0,
     targetValid:target==='sheldonian'||openPathReachable(p.stationId,target,p.currentLine,blockers),blockerSignature,reason,forced:!!forced,routeAdvance:!!objectiveCollected,routeChanged:!!(changed&&!normalAdvance)});
-   memory.target=target;memory.order=order;memory.lastStation=p.stationId;memory.lastBlockerSignature=blockerSignature;memory.lastRouteCost=committedCostNow;memory.reassessments++;
+   memory.target=target;memory.order=order;memory.lastStation=p.stationId;memory.lastBlockerSignature=blockerSignature;memory.lastRouteCost=committedCostNow;memory.lastObjectiveSetSignature=currentObjectiveSetSignature;memory.lastRemainingObjectiveCount=goals.length;memory.reassessments++;
    return {p,goals,order,target};
   }
   const policy=(type,view,opts)=>{
@@ -322,7 +327,7 @@
    }
    return choose('route-planner',type,view,opts);
   };
-  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:'3.5.9'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold}});
+  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:'3.5.10'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold}});
   return policy;
  }
 

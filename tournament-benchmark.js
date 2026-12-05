@@ -159,7 +159,7 @@
      if(typeof a.routeAdvance!=='boolean')issues.push({game:label,strategy,assessmentIndex,field:'routeAdvance',reason:'route advancement flag is missing'});
      if(a.commitmentOrderChanged!==undefined){
       const flags=['blockerChanged','positionChanged','objectiveSetChanged','commitmentOrderChanged'];
-      if(flags.some(k=>typeof a[k]!=='boolean')||!Array.isArray(a.previousCommittedOrder)||!Array.isArray(a.committedOrder)||!Array.isArray(a.optimalOrder))issues.push({game:label,strategy,assessmentIndex,field:'commitmentContext',reason:'route commitment transition context is incomplete'});
+      if(flags.some(k=>typeof a[k]!=='boolean')||!Array.isArray(a.previousCommittedOrder)||!Array.isArray(a.committedOrder)||!Array.isArray(a.optimalOrder)||!(a.previousRemainingObjectiveCount===null||Number.isInteger(a.previousRemainingObjectiveCount))||!Number.isInteger(a.currentRemainingObjectiveCount)||a.currentRemainingObjectiveCount<0||a.currentRemainingObjectiveCount!==a.remainingObjectiveCount)issues.push({game:label,strategy,assessmentIndex,field:'commitmentContext',reason:'route commitment transition context or objective counts are incomplete'});
      }
     });
     if(Number.isFinite(value?.reassessments)&&value.reassessments!==assessments.length)
@@ -190,7 +190,7 @@
   }
   games.sort((a,b)=>a.id-b.id);
   const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
-  const report={schema:'oxford-ai-tournament-v9',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 34.0 — Milestone 3.5.9 Route Commitment Quality Diagnostics',
+  const report={schema:'oxford-ai-tournament-v9',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 35.0 — Milestone 3.5.10 Route Commitment Diagnostic Corrections',
    randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
    method:'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
    initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},
