@@ -190,17 +190,8 @@
    }
    const committedCostNow=routeCostForOrder(view,p.stationId,order,p.currentLine);
    const optimalCost=Number.isFinite(optimal.cost)?optimal.cost:routeCostForOrder(view,p.stationId,optimal.order,p.currentLine);
-   const blockerChanged=!!previousBlockerSignature&&previousBlockerSignature!==blockerSignature;
-   const positionChanged=!!previousPosition&&previousPosition!==p.stationId;
-   const previousObjectiveSet=previousCommittedOrder.filter(id=>goals.includes(id)).sort(stable).join('|');
-   const currentObjectiveSet=goals.slice().sort(stable).join('|');
-   const objectiveSetChanged=hadPlan&&previousObjectiveSet!==currentObjectiveSet;
-   if(memory.commitmentSinceTurn===null||commitmentOrderChanged)memory.commitmentSinceTurn=Number.isInteger(f.turn)?f.turn:null;
    memory.assessments.push({playerId:p.id,turn:f.turn||null,position:p.stationId,line:p.currentLine||null,
-    remainingObjectiveCount:goals.length,previousTarget,previousCommittedOrder,previousRemainingCommittedOrder,previousCommitmentCost,previousCommitmentAgeTurns,
-    previousTargetReachable:!!(previousTarget&&goals.includes(previousTarget)&&openPathReachable(p.stationId,previousTarget,p.currentLine,blockers)),
-    blockerChanged,positionChanged,objectiveSetChanged,commitmentOrderChanged,
-    committedOrder:order.slice(),optimalOrder:(optimal.order||[]).slice(),
+    remainingObjectiveCount:goals.length,committedOrder:order.slice(),optimalOrder:(optimal.order||[]).slice(),
     committedCost:committedCostNow,optimalCost,absoluteImprovement:committedCostNow-optimalCost,
     relativeImprovement:committedCostNow>0?(committedCostNow-optimalCost)/committedCostNow:0,
     targetValid:!!stillValid,blockerSignature,reason:reason||'retain-commitment',forced:!!forced,
