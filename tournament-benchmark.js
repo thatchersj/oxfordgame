@@ -1,6 +1,6 @@
 /* Matched full-game tournament runner for Oxford Game AI strategies. */
 (function(root){'use strict';
- const STRATEGIES=Object.freeze(['legacy-easy','legacy-medium','legacy-hard','fresher','commuter','don','route-planner','committed-route-planner','advance-only','advance-threshold']);
+ const STRATEGIES=Object.freeze(['legacy-easy','legacy-medium','legacy-hard','fresher','commuter','don','route-planner','committed-route-planner','advance-only','advance-replan','advance-threshold-05','advance-threshold','advance-threshold-30']);
  const perms=a=>a.length===1?[a]:a.flatMap((x,i)=>perms(a.filter((_,j)=>j!==i)).map(p=>[x,...p]));
  function buildSchedule(seeds=[20321202],selectedStrategies=STRATEGIES){
   const chosen=[...new Set(selectedStrategies)].filter(s=>STRATEGIES.includes(s));
@@ -89,7 +89,7 @@
   };
   const timings=[],start=typeof performance!=='undefined'&&performance.now?performance.now():Date.now();
   const result=root.OxfordGameSimulation.runGame(snapshot,{policies:assignment,maxTurns:options.maxTurns||360,maxTransitions:options.maxTransitions||10000,
-   onDecisionTiming:x=>timings.push(x),onMoveDecision:x=>{if(x.strategy==='advance-only'||x.strategy==='advance-threshold')moveDecisionContexts.push(compactMoveDecisionContext(x));}});
+   onDecisionTiming:x=>timings.push(x),onMoveDecision:x=>{if(x.strategy.startsWith('advance-'))moveDecisionContexts.push(compactMoveDecisionContext(x));}});
   const end=typeof performance!=='undefined'&&performance.now?performance.now():Date.now();
   return metrics(result,assignment,Math.max(0,end-start),timings,initialPublicState,moveDecisionContexts);
  }
@@ -132,7 +132,7 @@
    contexts.forEach((context,contextIndex)=>{
     const strategy=context.strategy,playerId=context.playerId;
     moveContextCounts[strategy]=(moveContextCounts[strategy]||0)+1;
-    if(!['advance-only','advance-threshold'].includes(strategy))issues.push({game:label,contextIndex,field:'strategy',reason:'unexpected strategy in route counterfactual context',strategy});
+    if(!STRATEGIES.includes(strategy)||!strategy.startsWith('advance-'))issues.push({game:label,contextIndex,field:'strategy',reason:'unexpected strategy in route counterfactual context',strategy});
     if(!Number.isInteger(context.turn)||context.turn<1||!context.state||!Array.isArray(context.state.players)||!Array.isArray(context.state.blockers)||!Array.isArray(context.moves)||!context.chosen)
      issues.push({game:label,contextIndex,field:'moveDecisionContexts',reason:'incomplete movement decision context'});
     const active=context.state?.players?.[context.state?.currentIdx];
@@ -144,7 +144,7 @@
     const matching=(g.eventLog||[]).some(e=>e.action==='move'&&e.turn===context.turn&&e.outcome?.playerId===playerId&&e.outcome?.stationId===context.chosen?.stationId&&(e.outcome?.lineId||null)===(context.chosen?.lineId||null)&&e.outcome?.steps===context.chosen?.steps);
     if(!matching)issues.push({game:label,contextIndex,field:'eventLog',reason:'selected move context does not match the recorded game transition'});
    });
-   ['advance-only','advance-threshold'].forEach(strategy=>{
+   STRATEGIES.filter(strategy=>strategy.startsWith('advance-')).forEach(strategy=>{
     if((g.strategies||[]).includes(strategy)){
      const expected=(g.decisionTiming||[]).filter(d=>d.strategy===strategy&&d.decisionType==='move').length;
      const actual=contexts.filter(c=>c.strategy===strategy).length;
@@ -159,7 +159,7 @@
      if(typeof a.routeAdvance!=='boolean')issues.push({game:label,strategy,assessmentIndex,field:'routeAdvance',reason:'route advancement flag is missing'});
      if(a.commitmentOrderChanged!==undefined){
       const flags=['blockerChanged','positionChanged','objectiveSetChanged','commitmentOrderChanged'];
-      if(flags.some(k=>typeof a[k]!=='boolean')||!Array.isArray(a.previousCommittedOrder)||!Array.isArray(a.committedOrder)||!Array.isArray(a.optimalOrder)||!(a.previousRemainingObjectiveCount===null||Number.isInteger(a.previousRemainingObjectiveCount))||!Number.isInteger(a.currentRemainingObjectiveCount)||a.currentRemainingObjectiveCount<0||a.currentRemainingObjectiveCount!==a.remainingObjectiveCount)issues.push({game:label,strategy,assessmentIndex,field:'commitmentContext',reason:'route commitment transition context or objective counts are incomplete'});
+      if(flags.some(k=>typeof a[k]!=='boolean')||!Array.isArray(a.previousCommittedOrder)||!Array.isArray(a.committedOrder)||!Array.isArray(a.optimalOrder)||!(a.previousRemainingObjectiveCount===null||Number.isInteger(a.previousRemainingObjectiveCount))||!Number.isInteger(a.currentRemainingObjectiveCount)||a.currentRemainingObjectiveCount<0||a.currentRemainingObjectiveCount!==a.remainingObjectiveCount||!Number.isFinite(a.switchThreshold)||typeof a.replanEveryAssessment!=='boolean'||typeof a.voluntarySwitch!=='boolean'||!Number.isFinite(a.routeCostRegret)||!Number.isFinite(a.preSwitchCommittedCost)||!Number.isFinite(a.preSwitchRouteCostRegret)||!Number.isFinite(a.requiredSwitchImprovement)||typeof a.switchOpportunity!=='boolean'||!Number.isFinite(a.selectedRouteCostRegret))issues.push({game:label,strategy,assessmentIndex,field:'commitmentContext',reason:'route commitment transition context or objective counts are incomplete'});
      }
     });
     if(Number.isFinite(value?.reassessments)&&value.reassessments!==assessments.length)
@@ -174,10 +174,10 @@
    });
   });
   const absentStrategies=required.filter(s=>!games.some(g=>(g.strategies||[]).includes(s)));
-  const routeStrategies=required.filter(s=>['route-planner','committed-route-planner','advance-only','advance-threshold'].includes(s));
+  const routeStrategies=required.filter(s=>['route-planner','committed-route-planner'].includes(s)||s.startsWith('advance-'));
   const missingRouteAssessments=routeStrategies.filter(s=>!(routeAssessmentCounts[s]>0));
   missingRouteAssessments.forEach(strategy=>issues.push({field:'routeCommitment.assessments',strategy,reason:'selected route strategy produced no exported route assessments'}));
-  return {schema:'oxford-ai-telemetry-audit-v3',gamesAudited:games.length,passed:issues.length===0,issues,missing,absentStrategies,missingRouteAssessments,eventCounts,decisionCounts,routeAssessmentCounts,moveContextCounts,
+  return {schema:'oxford-ai-telemetry-audit-v4',gamesAudited:games.length,passed:issues.length===0,issues,missing,absentStrategies,missingRouteAssessments,eventCounts,decisionCounts,routeAssessmentCounts,moveContextCounts,
    checks:{eventHistoryPreserved:missing.eventLog===0,initialConditionsReproducible:missing.initialPublicState===0,decisionTimingsPresent:missing.decisionTiming===0,routeTelemetryContainerPresent:missing.routeCommitment===0,moveDecisionContextsPresent:missing.moveDecisionContexts===0,moveDecisionContextsReconcile:!issues.some(x=>x.field==='moveDecisionContexts'||x.field==='chosen'||x.field==='eventLog'||x.field==='privacy'),selectedStrategiesRepresented:absentStrategies.length===0,routeAssessmentsPresent:missingRouteAssessments.length===0,routeAssessmentTurnsPresent:!issues.some(x=>x.field==='turn'),assessmentCountersReconcile:!issues.some(x=>x.field==='reassessments'),routeAdvancementCountersReconcile:!issues.some(x=>x.field==='routeAdvances')}};
  }
  async function runBatch(schedule,createSnapshot,options={}){
@@ -190,12 +190,12 @@
   }
   games.sort((a,b)=>a.id-b.id);
   const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
-  const report={schema:'oxford-ai-tournament-v9',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 35.0 — Milestone 3.5.10 Route Commitment Diagnostic Corrections',
+  const report={schema:'oxford-ai-tournament-v10',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 36.0 — Milestone 3.5.11 Route Commitment Sensitivity Experiment',
    randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
    method:'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
    initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},
    timingDefinition:'Decision timing measures synchronous policy-selector execution only, excluding game simulation, observation construction and rendering. gameRuntimeMs is measured once per game and is not attributed to individual strategies.',
-   diagnosticDefinition:'Each game retains its full chronological event log, including movement and collection events, Hazard effects and blocker changes. Initial setup metadata preserves a deterministic replay recipe for the Souvenir allocation without exporting unvisited opponent target IDs, plus the exact Hazard deck order, initial blockers, player starts and named RNG stream states. Per-policy route diagnostics retain ordered committed and optimal routes, costs, savings, prior commitment age and cost, and flags identifying position, blocker and objective-set changes at each reassessment. The export is for offline analysis; it does not change AI observations or expose information to a policy during play.',
+   diagnosticDefinition:'Each game retains its full chronological event log, including movement and collection events, Hazard effects and blocker changes. Initial setup metadata preserves a deterministic replay recipe for the Souvenir allocation without exporting unvisited opponent target IDs, plus the exact Hazard deck order, initial blockers, player starts and named RNG stream states. Per-policy route diagnostics retain ordered committed and optimal routes, costs, pre-switch and selected-route regret, required switch improvement, switch threshold, voluntary/forced switch classification, prior commitment age and cost, and flags identifying position, blocker and objective-set changes at each reassessment. The export is for offline analysis; it does not change AI observations or expose information to a policy during play.',
    strategies:selected,selectedStrategies:selected,seeds:[...new Set(schedule.map(x=>x.seed))],
    scheduleDefinition:{threePlayerCombinations:true,seatPermutationsPerCombination:6,gameCount:schedule.length,completedGameCount:games.length,canResumeFromCompletedGameIds:true},
    games,summary:aggregate(games,selected),telemetryAudit:auditTelemetry(games,selected)};

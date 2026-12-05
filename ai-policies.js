@@ -227,9 +227,12 @@
  // after collecting its current target. The threshold variant may replace that
  // suffix when a freshly optimised route is materially cheaper.
  function createAdvancingRoutePolicy(mode='advance-only',options={}){
-  const threshold=Number.isFinite(options.switchThreshold)?Math.max(0,options.switchThreshold):0.15;
-  const policyName=mode==='advance-threshold'?'advance-threshold':'advance-only';
-  const allowMaterialSwitch=mode==='advance-threshold';
+  const defaultThreshold=mode==='advance-threshold-05'?0.05:mode==='advance-threshold-30'?0.30:0.15;
+  const threshold=Number.isFinite(options.switchThreshold)?Math.max(0,options.switchThreshold):defaultThreshold;
+  const policyName=mode;
+  const allowMaterialSwitch=mode.startsWith('advance-threshold');
+  const replanEveryAssessment=mode==='advance-replan';
+  if(!['advance-only','advance-replan','advance-threshold','advance-threshold-05','advance-threshold-30'].includes(mode))throw new Error(`Unknown advancing route mode: ${mode}`);
   const memory={target:null,order:[],lastStation:null,lastBlockerSignature:'',lastRouteCost:null,
    routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,blockerReassessments:0,positionReplans:0,routeAdvances:0,
    targetHistory:[],switchReasons:[],assessments:[],suppressedNoOpMoves:0,commitmentSinceTurn:null,
@@ -274,6 +277,7 @@
     order=optimal.order.slice();reason='materially-better-route';
    }
    if(!order.length&&goals.length){order=optimal.order.slice();if(reason==='retain-commitment')reason='no-valid-committed-route';forced=true;}
+   if(replanEveryAssessment&&!forced&&hadPlan){order=optimal.order.slice();reason='reoptimise-every-assessment';}
    const target=order[0]||'sheldonian';
    const oldTarget=memory.target,oldOrder=memory.order.join('|'),newOrder=order.join('|');
    const changed=!!oldTarget&&(target!==oldTarget||oldOrder!==newOrder);
@@ -298,8 +302,11 @@
     currentRemainingObjectiveCount:goals.length,previousTarget,previousCommittedOrder,previousRemainingCommittedOrder,previousCommitmentCost,previousCommitmentAgeTurns,
     previousTargetReachable:!!(previousTarget&&goals.includes(previousTarget)&&openPathReachable(p.stationId,previousTarget,p.currentLine,blockers)),
     blockerChanged,positionChanged,objectiveSetChanged,commitmentOrderChanged,
+    switchThreshold:threshold,replanEveryAssessment,voluntarySwitch:!!(changed&&!normalAdvance&&!forced),
+    switchOpportunity:!!(allowMaterialSwitch&&!forced&&reason!=='initial-plan'),
+    preSwitchCommittedCost:committedCost,preSwitchRouteCostRegret:improvement,requiredSwitchImprovement:required,
     committedOrder:order.slice(),optimalOrder:(optimal.order||[]).slice(),
-    committedCost:committedCostNow,optimalCost,absoluteImprovement:committedCostNow-optimalCost,
+    committedCost:committedCostNow,optimalCost,routeCostRegret:improvement,selectedRouteCostRegret:committedCostNow-optimalCost,absoluteImprovement:committedCostNow-optimalCost,
     relativeImprovement:committedCostNow>0?(committedCostNow-optimalCost)/committedCostNow:0,
     targetValid:target==='sheldonian'||openPathReachable(p.stationId,target,p.currentLine,blockers),blockerSignature,reason,forced:!!forced,routeAdvance:!!objectiveCollected,routeChanged:!!(changed&&!normalAdvance)});
    memory.target=target;memory.order=order;memory.lastStation=p.stationId;memory.lastBlockerSignature=blockerSignature;memory.lastRouteCost=committedCostNow;memory.lastObjectiveSetSignature=currentObjectiveSetSignature;memory.lastRemainingObjectiveCount=goals.length;memory.reassessments++;
@@ -327,7 +334,7 @@
    }
    return choose('route-planner',type,view,opts);
   };
-  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:'3.5.10'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold}});
+  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:'3.5.11'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold},replanEveryAssessment:{value:replanEveryAssessment}});
   return policy;
  }
 

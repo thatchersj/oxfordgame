@@ -14,12 +14,12 @@
 <b>Strategies included in tournament:</b>
 <div class="toolbar" style="margin:10px 0"><button id="strategy-all" class="secondary" type="button">Select all</button><button id="strategy-route-set" class="secondary" type="button">Route diagnostic set</button><button id="strategy-none" class="secondary" type="button">Clear selection</button></div>
 <div id="strategy-options" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:9px"></div>
-<div class="foot" id="tournament-estimate" style="margin-top:12px">10 strategies · 120 combinations · 720 games per seed</div>
+<div class="foot" id="tournament-estimate" style="margin-top:12px">13 strategies · 286 combinations · 1,716 games per seed</div>
 </section>
-<div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 720 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Completed games are checkpointed in this browser so an interrupted tournament can be resumed.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
+<div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 1,716 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Completed games are checkpointed in this browser so an interrupted tournament can be resumed.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.10"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.10"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.11"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.11"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -95,7 +95,7 @@
  });
  $('tournament').addEventListener('click',()=>runTournament(false));
  $('download-tournament').addEventListener('click',()=>{if(!tournamentReport)return;const blob=new Blob([JSON.stringify(tournamentReport,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-milestone-3.5-ai-tournament.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);});
- const tournamentStrategies=['legacy-easy','legacy-medium','legacy-hard','fresher','commuter','don','route-planner','committed-route-planner','advance-only','advance-threshold'];
+ const tournamentStrategies=['legacy-easy','legacy-medium','legacy-hard','fresher','commuter','don','route-planner','committed-route-planner','advance-only','advance-replan','advance-threshold-05','advance-threshold','advance-threshold-30'];
  function getSelectedStrategies(){return tournamentStrategies.filter(s=>$('strategy-'+s).checked);}
  function updateTournamentEstimate(){
   const n=getSelectedStrategies().length,c=n<3?0:n*(n-1)*(n-2)/6,seeds=Number($('tournament-seeds').value)||1;
@@ -113,7 +113,7 @@
    label.append(input,span);host.append(label);
   });
   $('strategy-all').addEventListener('click',()=>{tournamentStrategies.forEach(s=>$('strategy-'+s).checked=true);updateTournamentEstimate();});
-  $('strategy-route-set').addEventListener('click',()=>{const set=['legacy-medium','fresher','don','advance-only','advance-threshold'];tournamentStrategies.forEach(s=>$('strategy-'+s).checked=set.includes(s));$('tournament-seeds').value='3';updateTournamentEstimate();});
+  $('strategy-route-set').addEventListener('click',()=>{const set=['advance-only','advance-replan','advance-threshold-05','advance-threshold','advance-threshold-30'];tournamentStrategies.forEach(s=>$('strategy-'+s).checked=set.includes(s));$('tournament-seeds').value='3';updateTournamentEstimate();});
   $('strategy-none').addEventListener('click',()=>{tournamentStrategies.forEach(s=>$('strategy-'+s).checked=false);updateTournamentEstimate();});
   $('tournament-seeds').addEventListener('change',updateTournamentEstimate);
   updateTournamentEstimate();
@@ -1438,7 +1438,7 @@
      assert(resumed.telemetryAudit.passed,'Resumed tournament failed telemetry audit.');
     }finally{host.OxfordGameSimulation=original;}
    });
-   test('Tournament schedule covers all 120 three-strategy matchups and six seat orders',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const rows=t.buildSchedule([7]);assert(rows.length===720,'Expected 120 trios × six seat orders, got '+rows.length);assert(new Set(rows.map(x=>x.strategies.join('|'))).size===720,'Seat permutations are missing or duplicated.');});
+   test('Tournament schedule covers all 120 three-strategy matchups and six seat orders',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const rows=t.buildSchedule([7]);assert(rows.length===1716,'Expected 286 trios × six seat orders, got '+rows.length);assert(new Set(rows.map(x=>x.strategies.join('|'))).size===1716,'Seat permutations are missing or duplicated.');});
   test('Tournament strategy selection produces complete reduced matched schedules',()=>{
    const t=frame.contentWindow.OxfordTournamentBenchmark,chosen=['legacy-easy','legacy-medium','fresher','don'];
    const rows=t.buildSchedule([7,8],chosen);
@@ -1508,6 +1508,21 @@
    const policy=api.aiPolicies.createAdvancingRoutePolicy('advance-threshold',{switchThreshold:0.2});
    assert(policy.policyName==='advance-threshold'&&policy.switchThreshold===0.2,'Advance + threshold configuration was not retained.');
   });
+  test('Route commitment experiment exposes all five controlled variants',()=>{
+   const rows=[['advance-only',0.15,false],['advance-replan',0.15,true],['advance-threshold-05',0.05,false],['advance-threshold',0.15,false],['advance-threshold-30',0.30,false]];
+   rows.forEach(([name,threshold,replan])=>{const policy=api.aiPolicies.createAdvancingRoutePolicy(name);assert(policy.policyName===name&&policy.switchThreshold===threshold&&policy.replanEveryAssessment===replan,`Incorrect configuration for ${name}`);});
+  });
+  test('Route diagnostic preset produces the intended 180-game schedule',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,chosen=['advance-only','advance-replan','advance-threshold-05','advance-threshold','advance-threshold-30'],rows=t.buildSchedule([1,2,3],chosen);assert(rows.length===180&&new Set(rows.map(x=>x.matchId)).size===30,'The five-variant three-seed design should contain 180 games across 30 matched groups.');});
+  test('Replan-every-assessment variant always exports the freshly optimal route',()=>{
+   const hazardDeck=board.hazardCards.flatMap(card=>Array.from({length:card.count},(_,i)=>({id:`replan-${card.id}-${i}`,title:card.id,desc:'',effect:card.effect})));
+   configure({seed:5516,hazardDeck,players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false},{stationId:'westgate',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'westgate',visited:false},{stationId:'jericho_health',visited:false},{stationId:'rad_cam',visited:false}]},{id:'c',type:'easy',stationId:'rad_cam',currentLine:'red',souvenirs:[{stationId:'jericho_health',visited:false},{stationId:'st_aldates',visited:false},{stationId:'carfax',visited:false}]}]});
+   const t=frame.contentWindow.OxfordTournamentBenchmark,names=['advance-replan','advance-threshold-05','advance-threshold-30'],games=names.map((name,i)=>t.runOne(api.engineState.capture(),[name,name,name],{maxTurns:90,maxTransitions:5000,setupSeed:5516+i,matchId:`5516-00${i+1}`}));
+   assert(games.every(r=>['game-over','turn-limit'].includes(r.status)),'Commitment variant simulation failed.');
+   const rows=games.flatMap(r=>Object.values(r.routeCommitment||{}));assert(rows.length>0,'Commitment variants did not export diagnostics.');
+   const replan=rows.filter(x=>x.policyName==='advance-replan');assert(replan.length>0&&replan.every(x=>x.replanEveryAssessment&&x.assessments.length>0&&x.assessments.every(a=>JSON.stringify(a.committedOrder)===JSON.stringify(a.optimalOrder))),'Replan policy retained a non-optimal committed route.');
+   for(const [name,threshold] of [['advance-threshold-05',0.05],['advance-threshold-30',0.30]]){const selected=rows.filter(x=>x.policyName===name);assert(selected.length>0&&selected.every(row=>row.switchThreshold===threshold&&row.assessments.every(a=>a.switchThreshold===threshold&&typeof a.voluntarySwitch==='boolean'&&Number.isFinite(a.routeCostRegret)&&Number.isFinite(a.preSwitchRouteCostRegret)&&Number.isFinite(a.requiredSwitchImprovement)&&typeof a.switchOpportunity==='boolean'&&Number.isFinite(a.selectedRouteCostRegret))),'Threshold telemetry is incomplete for '+name);}
+   const audit=t.auditTelemetry(games,names);assert(audit.passed,'Commitment experiment export audit failed: '+JSON.stringify(audit.issues));
+  });
   test('Both advancing policies run independently through a full game and export route telemetry',()=>{
    const hazardDeck=board.hazardCards.flatMap(card=>Array.from({length:card.count},(_,i)=>({id:`advance-${card.id}-${i}`,title:card.id,desc:'',effect:card.effect})));
    configure({seed:5515,hazardDeck,players:[{id:'a',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'blackwells',visited:false},{stationId:'bodleian',visited:false}]},{id:'b',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'westgate',visited:false}]}]});
@@ -1516,7 +1531,7 @@
    const rows=Object.values(r.policyDiagnostics||{});assert(rows.length===2&&rows.every(x=>['advance-only','advance-threshold'].includes(x.policyName)&&Number.isFinite(x.routeAdvances)&&Array.isArray(x.assessments)&&x.reassessments===x.assessments.length&&x.routeAdvances===x.assessments.filter(a=>a.routeAdvance).length&&x.assessments.every(a=>Number.isInteger(a.turn)&&a.turn>0)),'Advancing policy telemetry did not reconcile turns and counters.');
   });
   test('Tournament aggregation keeps incomplete games separate from wins',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark;const a=t.aggregate([{status:'turn-limit',winner:'p1',turns:12,gameRuntimeMs:4,players:[{id:'p1',strategy:'legacy-easy',finished:true,souvenirsCollected:6},{id:'p2',strategy:'don',finished:false,souvenirsCollected:4}]}]);assert(a.strategies['legacy-easy'].wins===1&&a.strategies.don.wins===0&&a.strategies.don.incomplete===1&&a.gameStatuses['turn-limit']===1,'Tournament result classification is incorrect.');});
-  test('Tournament schedule creates independent matched seed batches',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,a=t.buildSchedule([7]),b=t.buildSchedule([7,8,9]);assert(a.length===720&&b.length===2160,'Seed batches have the wrong game count.');assert(new Set(b.map(x=>x.seed)).size===3,'Independent seed labels were not retained.');assert(b.filter(x=>x.seed===8).length===720,'Each seed must contain one complete matched schedule.');});
+  test('Tournament schedule creates independent matched seed batches',()=>{const t=frame.contentWindow.OxfordTournamentBenchmark,a=t.buildSchedule([7]),b=t.buildSchedule([7,8,9]);assert(a.length===1716&&b.length===5148,'Seed batches have the wrong game count.');assert(new Set(b.map(x=>x.seed)).size===3,'Independent seed labels were not retained.');assert(b.filter(x=>x.seed===8).length===1716,'Each seed must contain one complete matched schedule.');});
   test('Tournament aggregation reports committed-route switching diagnostics',()=>{
    const t=frame.contentWindow.OxfordTournamentBenchmark,g={status:'game-over',winner:null,turns:10,gameRuntimeMs:1,players:[],decisionTiming:[],routeCommitment:{'p1|committed-route-planner':{routeChanges:3,materialSwitches:1,forcedReplans:2,reassessments:8,positionReplans:4}},stallDiagnostics:{players:[]}};
    const a=t.aggregate([g]).strategies['committed-route-planner'].routeCommitment;
