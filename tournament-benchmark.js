@@ -157,6 +157,10 @@
     assessments.forEach((a,assessmentIndex)=>{
      if(!Number.isInteger(a.turn)||a.turn<1)issues.push({game:label,strategy,assessmentIndex,field:'turn',reason:'route assessment is missing a positive integer simulation turn'});
      if(typeof a.routeAdvance!=='boolean')issues.push({game:label,strategy,assessmentIndex,field:'routeAdvance',reason:'route advancement flag is missing'});
+     if(a.commitmentOrderChanged!==undefined){
+      const flags=['blockerChanged','positionChanged','objectiveSetChanged','commitmentOrderChanged'];
+      if(flags.some(k=>typeof a[k]!=='boolean')||!Array.isArray(a.previousCommittedOrder)||!Array.isArray(a.committedOrder)||!Array.isArray(a.optimalOrder))issues.push({game:label,strategy,assessmentIndex,field:'commitmentContext',reason:'route commitment transition context is incomplete'});
+     }
     });
     if(Number.isFinite(value?.reassessments)&&value.reassessments!==assessments.length)
      issues.push({game:label,strategy,field:'reassessments',reason:'assessment counter does not equal detailed assessment record count',counter:value.reassessments,records:assessments.length});
@@ -186,12 +190,12 @@
   }
   games.sort((a,b)=>a.id-b.id);
   const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
-  const report={schema:'oxford-ai-tournament-v9',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 33.0 — Milestone 3.5.8 Route Movement Selection Correction',
+  const report={schema:'oxford-ai-tournament-v9',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 34.0 — Milestone 3.5.9 Route Commitment Quality Diagnostics',
    randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
    method:'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
    initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},
    timingDefinition:'Decision timing measures synchronous policy-selector execution only, excluding game simulation, observation construction and rendering. gameRuntimeMs is measured once per game and is not attributed to individual strategies.',
-   diagnosticDefinition:'Each game retains its full chronological event log, including movement and collection events, Hazard effects and blocker changes. Initial setup metadata preserves a deterministic replay recipe for the Souvenir allocation without exporting unvisited opponent target IDs, plus the exact Hazard deck order, initial blockers, player starts and named RNG stream states. Per-policy route diagnostics retain ordered committed and optimal routes, costs, savings, assessment context, advancement and replacement counters. The export is for offline analysis; it does not change AI observations or expose information to a policy during play.',
+   diagnosticDefinition:'Each game retains its full chronological event log, including movement and collection events, Hazard effects and blocker changes. Initial setup metadata preserves a deterministic replay recipe for the Souvenir allocation without exporting unvisited opponent target IDs, plus the exact Hazard deck order, initial blockers, player starts and named RNG stream states. Per-policy route diagnostics retain ordered committed and optimal routes, costs, savings, prior commitment age and cost, and flags identifying position, blocker and objective-set changes at each reassessment. The export is for offline analysis; it does not change AI observations or expose information to a policy during play.',
    strategies:selected,selectedStrategies:selected,seeds:[...new Set(schedule.map(x=>x.seed))],
    scheduleDefinition:{threePlayerCombinations:true,seatPermutationsPerCombination:6,gameCount:schedule.length,completedGameCount:games.length,canResumeFromCompletedGameIds:true},
    games,summary:aggregate(games,selected),telemetryAudit:auditTelemetry(games,selected)};
