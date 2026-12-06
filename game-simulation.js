@@ -179,6 +179,29 @@
       return {players,changedPlayers:players.filter(x=>x.changed).map(x=>x.playerId),
         blockersBefore:beforeBlockers,blockersAfter:afterBlockers,blockersAdded:afterBlockers.filter(x=>!beforeSet.has(x)),blockersRemoved:beforeBlockers.filter(x=>!afterSet.has(x))};
     };
+    const problemSheetChoiceAnalysis=(fields,targetPlayerId,chooserId,selectedDestinationId)=>{
+      const target=fields.players.find(player=>player.id===targetPlayerId);
+      if(!target)return null;
+      const goals=(target.souvenirs||[]).filter(card=>!card.visited).map(card=>card.stationId);
+      const planner=root.OxfordAIPolicies;
+      const candidates=B.STATIONS.map(station=>{
+        const blockers=new Set(fields.blockers||[]);blockers.delete(station.id); // Teleport arrival reopens a blocker at the destination.
+        const line=station.lines.size>1?null:[...station.lines][0]||null;
+        let remaining=goals.filter(id=>id!==station.id);
+        if(!remaining.length&&station.id!=='sheldonian')remaining=['sheldonian'];
+        const view={fields:{blockers,players:fields.players,currentIdx:fields.currentIdx}};
+        const plan=planner?.routePlanFrom?planner.routePlanFrom(view,station.id,remaining,line):null;
+        const entrapment=station.lines.size>1?'at-interchange':line?B.blockerEntrapmentStatus(station.id,line,blockers).status:'unknown';
+        return {stationId:station.id,remainingTourCost:Number.isFinite(plan?.cost)?plan.cost:null,entrapment};
+      });
+      const riskRank=status=>status==='six-dependent'?2:status==='partially-constrained'?1:0;
+      const ranked=candidates.filter(row=>Number.isFinite(row.remainingTourCost)).sort((a,b)=>riskRank(b.entrapment)-riskRank(a.entrapment)||b.remainingTourCost-a.remainingTourCost||a.stationId.localeCompare(b.stationId));
+      const selected=candidates.find(row=>row.stationId===selectedDestinationId),selectedRank=selected&&Number.isFinite(selected.remainingTourCost)?ranked.findIndex(row=>row.stationId===selectedDestinationId)+1:null;
+      return {chooserId,targetPlayerId,candidateCount:candidates.length,selectedDestinationId,selectedRemainingTourCost:selected?.remainingTourCost??null,
+        selectedEntrapment:selected?.entrapment??null,selectedWorstCaseRank:selectedRank,worstCaseDestination:ranked[0]||null,bestCaseDestination:ranked.length?ranked[ranked.length-1]:null,
+        candidates,rankingDefinition:'Six-dependent destinations rank as most harmful, then partially constrained destinations, then free or single-exit destinations; remaining-tour cost breaks ties within each category.',
+        method:'All board stations are legal Problem Sheet destinations under the current transition rules. Costs are evaluated after removing any blocker at the candidate destination and after collecting a Souvenir if the destination is one of the drawer’s own remaining objectives. Opponent Souvenir station IDs are not exported.'};
+    };
     const record=(name,result)=>{
       const before=current, outcome=copy(result.outcome); current=result.snapshot;
       if(name==='complete-turn') {
@@ -194,6 +217,13 @@
         const cycle=current.fields.publicHazardCycleDraws||[];if(cycle.length&&cycle[cycle.length-1].turn==null)cycle[cycle.length-1].turn=config.simulationTurn||null;
       }
       const event={action:name,outcome};
+      if(name==='direct-destination'&&before.fields.directSelection){
+        const selection=before.fields.directSelection,target=current.fields.players.find(player=>player.id===selection.targetId);
+        event.hazardChoiceAnalysis=problemSheetChoiceAnalysis(before.fields,selection.targetId,selection.chooserId,target?.stationId||null);
+      }
+      if(name==='acknowledge-skipped-turn'&&before.fields.pendingTurnSkipAcknowledgement){
+        event.skippedTurn={playerId:before.fields.pendingTurnSkipAcknowledgement.playerId,cardTitle:before.fields.pendingTurnSkipAcknowledgement.reason?.cardTitle||null};
+      }
       if(activeHazardContext){event.hazardContext={...activeHazardContext};if(name==='choose-interchange')event.hazardDrawIndex=activeHazardContext.drawIndex;else event.hazardBoardDelta=boardDelta(before.fields,current.fields);}
       if (name==='resolve-hazard') {
         // Retain the original fields for existing diagnostics and consumers.

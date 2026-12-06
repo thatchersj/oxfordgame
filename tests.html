@@ -9,17 +9,17 @@
 <body><main class="wrap">
 <h1>The Oxford Game — Automated Test Runner</h1>
 <div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules and turn flow. AI diagnostics run independently in a separate game instance. It does not start or alter a normal game.</div>
-<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="copy-failed" class="secondary" disabled>Copy failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button><label for="tournament-seed-set" class="foot">Seed set</label><select id="tournament-seed-set" aria-label="Tournament seed set"><option value="initial">Original batch (20321202–04)</option><option value="replication">Independent replication (20321205–07)</option></select><label for="tournament-seeds" class="foot">Seeds to run</label><select id="tournament-seeds" aria-label="Number of tournament seeds"><option value="1">1 seed</option><option value="2">2 seeds</option><option value="3">3 seeds</option></select><button id="tournament" class="secondary" disabled>Run matched AI tournament</button><button id="resume-tournament" class="secondary" disabled>Resume saved tournament</button><button id="discard-tournament" class="secondary" disabled>Discard saved progress</button><button id="download-tournament" class="secondary" disabled>Export tournament results</button></div>
+<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="copy-failed" class="secondary" disabled>Copy failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button><label for="tournament-seed-set" class="foot">Seed set</label><select id="tournament-seed-set" aria-label="Tournament seed set"><option value="initial">Original batch (20321202–04)</option><option value="replication">Independent replication (20321205–07)</option></select><label for="tournament-seeds" class="foot">Seeds to run</label><select id="tournament-seeds" aria-label="Number of tournament seeds"><option value="1">1 seed</option><option value="2">2 seeds</option><option value="3">3 seeds</option><option value="6">6 seeds</option><option value="10">10 seeds</option><option value="20">20 seeds</option><option value="30">30 seeds</option></select><button id="tournament" class="secondary" disabled>Run matched AI tournament</button><button id="resume-tournament" class="secondary" disabled>Resume saved tournament</button><button id="discard-tournament" class="secondary" disabled>Discard saved progress</button><button id="download-tournament" class="secondary" disabled>Export tournament results</button></div>
 <section class="panel" id="tournament-selection">
 <b>Strategies included in tournament:</b>
-<div class="toolbar" style="margin:10px 0"><button id="strategy-all" class="secondary" type="button">Select all</button><button id="strategy-route-set" class="secondary" type="button">Route diagnostic set</button><button id="strategy-strategic-set" class="secondary" type="button">Strategic comparison set</button><button id="strategy-none" class="secondary" type="button">Clear selection</button></div>
+<div class="toolbar" style="margin:10px 0"><button id="strategy-all" class="secondary" type="button">Select all</button><button id="strategy-route-set" class="secondary" type="button">Route diagnostic set</button><button id="strategy-hazard-trio" class="secondary" type="button">Hazard trio</button><button id="strategy-none" class="secondary" type="button">Clear selection</button></div>
 <div id="strategy-options" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:9px"></div>
 <div class="foot" id="tournament-estimate" style="margin-top:12px">14 strategies · 364 combinations · 2,184 games per seed</div>
 </section>
 <div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 2,184 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Completed games are checkpointed in this browser so an interrupted tournament can be resumed.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.6.2"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.6.2"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.6.3"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.6.3"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -91,10 +91,10 @@
  $('download-ai').addEventListener('click',()=>{
    if(!diagnosticsReport){$('diag-status').textContent='Pending — the full report is not ready yet.';return;}
    const blob=new Blob([JSON.stringify(diagnosticsReport,null,2)],{type:'application/json'});
-   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-milestone-3.6.2-ai-diagnostics.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-milestone-3.6.3-ai-diagnostics.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
  });
  $('tournament').addEventListener('click',()=>runTournament(false));
- $('download-tournament').addEventListener('click',()=>{if(!tournamentReport)return;const blob=new Blob([JSON.stringify(tournamentReport,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-milestone-3.6.2-ai-tournament.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);});
+ $('download-tournament').addEventListener('click',()=>{if(!tournamentReport)return;const blob=new Blob([JSON.stringify(tournamentReport,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-milestone-3.6.3-ai-tournament.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);});
  const tournamentStrategies=['legacy-easy','legacy-medium','legacy-hard','fresher','commuter','don','route-planner','committed-route-planner','advance-only','advance-replan','advance-threshold-05','advance-threshold','advance-threshold-30','disruption-aware'];
  function getSelectedStrategies(){return tournamentStrategies.filter(s=>$('strategy-'+s).checked);}
  function updateTournamentEstimate(){
@@ -114,7 +114,7 @@
   });
   $('strategy-all').addEventListener('click',()=>{tournamentStrategies.forEach(s=>$('strategy-'+s).checked=true);updateTournamentEstimate();});
   $('strategy-route-set').addEventListener('click',()=>{const set=['advance-only','advance-replan','advance-threshold-05','advance-threshold','advance-threshold-30'];tournamentStrategies.forEach(s=>$('strategy-'+s).checked=set.includes(s));$('tournament-seeds').value='3';updateTournamentEstimate();});
-  $('strategy-strategic-set').addEventListener('click',()=>{const set=['committed-route-planner','disruption-aware','commuter'];tournamentStrategies.forEach(s=>$('strategy-'+s).checked=set.includes(s));$('tournament-seeds').value='3';updateTournamentEstimate();});
+  $('strategy-hazard-trio').addEventListener('click',()=>{const set=['commuter','committed-route-planner','disruption-aware'];tournamentStrategies.forEach(s=>$('strategy-'+s).checked=set.includes(s));$('tournament-seed-set').value='replication';$('tournament-seeds').value='10';updateTournamentEstimate();});
   $('strategy-none').addEventListener('click',()=>{tournamentStrategies.forEach(s=>$('strategy-'+s).checked=false);updateTournamentEstimate();});
   $('tournament-seeds').addEventListener('change',updateTournamentEstimate);
   $('tournament-seed-set').addEventListener('change',updateTournamentEstimate);
@@ -122,7 +122,7 @@
  }
  buildStrategySelector();
 
- const CHECKPOINT_DB='oxford-game-tournament-checkpoints-v2',CHECKPOINT_STORE='records',CHECKPOINT_ID='active';
+ const CHECKPOINT_DB='oxford-game-tournament-checkpoints-v3',CHECKPOINT_STORE='records',CHECKPOINT_ID='active';
  function checkpointDb(){
   return new Promise((resolve,reject)=>{
    if(!('indexedDB' in window)){reject(new Error('This browser does not support durable tournament checkpoints.'));return;}
@@ -173,18 +173,17 @@
     selectedStrategies=saved.meta.selectedStrategies;seeds=saved.meta.seeds;
     tournamentStrategies.forEach(s=>{const control=$('strategy-'+s);if(control)control.checked=selectedStrategies.includes(s);});
     $('tournament-seeds').value=String(seeds.length);
-    $('tournament-seed-set').value=seeds[0]===20321205?'replication':'initial';updateTournamentEstimate();
+    $('tournament-seed-set').value=saved.meta.seedSet||(seeds[0]===20321205?'replication':'initial');updateTournamentEstimate();
     schedule=sim.buildSchedule(seeds,selectedStrategies);
     if(schedule.length!==saved.meta.total)throw new Error('Saved tournament schedule no longer matches its recorded configuration.');
     initialGames=saved.games;
    }else{
     selectedStrategies=getSelectedStrategies();
-    const seedPools={initial:[20321202,20321203,20321204],replication:[20321205,20321206,20321207]};
-    const seedPool=seedPools[$('tournament-seed-set').value]||seedPools.initial,seedCount=Number($('tournament-seeds').value)||3;
-    seeds=seedPool.slice(0,Math.max(1,Math.min(3,seedCount)));
+    const seedSet=$('tournament-seed-set').value,seedCount=Number($('tournament-seeds').value)||3;
+    seeds=sim.buildSeedList(seedSet,Math.max(1,Math.min(30,seedCount)));
     schedule=sim.buildSchedule(seeds,selectedStrategies);
     await checkpointClear();
-    await checkpointPut({key:'meta:'+CHECKPOINT_ID,value:{selectedStrategies,seeds,total:schedule.length,buildVersion:api.version,createdAt:new Date().toISOString()}});
+    await checkpointPut({key:'meta:'+CHECKPOINT_ID,value:{selectedStrategies,seeds,seedSet:$('tournament-seed-set').value,total:schedule.length,buildVersion:api.version,createdAt:new Date().toISOString()}});
    }
    const completedIds=new Set(initialGames.map(g=>g.id));
    $('tournament-count').textContent=`${completedIds.size} / ${schedule.length} games`;$('tournament-pct').textContent=Math.round(completedIds.size/schedule.length*100)+'%';$('tournament-fill').style.width=(completedIds.size/schedule.length*100)+'%';
@@ -197,9 +196,9 @@
     api.configure({seed:row.seed*1009+Number(row.matchId.split('-').slice(1).join('')),players:row.strategies.map((strategy,i)=>({id:`p${i+1}`,name:strategy,type:strategy.startsWith('legacy-')?strategy.slice(7):strategy,stationId:'sheldonian',currentLine:null,souvenirs:ids.slice(i*6,i*6+6).map(stationId=>({stationId,visited:false}))})),hazardDeck:cards,blockers:initialBlockers,initialBlockersLeft:[0,0,0]});
     return api.engineState.capture();
    };
-   tournamentReport=await sim.runBatch(schedule,createSnapshot,{initialGames,maxTurns:360,maxTransitions:12000,batchSize:1,onProgress:async p=>{
+   tournamentReport=await sim.runBatch(schedule,createSnapshot,{initialGames,seedSet:$('tournament-seed-set').value,maxTurns:360,maxTransitions:12000,batchSize:1,onProgress:async p=>{
     await checkpointPut({key:`game:${CHECKPOINT_ID}:${p.game.id}`,value:p.game});
-    await checkpointPut({key:'meta:'+CHECKPOINT_ID,value:{selectedStrategies,seeds,total:schedule.length,completed:p.completed,buildVersion:api.version,updatedAt:new Date().toISOString()}});
+    await checkpointPut({key:'meta:'+CHECKPOINT_ID,value:{selectedStrategies,seeds,seedSet:$('tournament-seed-set').value,total:schedule.length,completed:p.completed,buildVersion:api.version,updatedAt:new Date().toISOString()}});
     const pct=Math.round(p.completed/p.total*100);$('tournament-count').textContent=`${p.completed} / ${p.total} games`;$('tournament-pct').textContent=pct+'%';$('tournament-fill').style.width=pct+'%';$('tournament-status').textContent=`Completed ${p.completed} of ${p.total}; checkpoint saved`;
    }});
    $('download-tournament').disabled=false;
@@ -325,6 +324,22 @@
    assert(!engine.isLegalBlockerDestination('st_antony',blockers,occupied),'Unknown station must remain illegal.');
    assert(!engine.isLegalBlockerDestination('st_antonys',blockers,occupied,'st_antonys'),'Reserved station must remain illegal.');
    assert(engine.isLegalBlockerDestination('st_antonys',blockers,occupied),'Unoccupied station must remain legal.');
+  });
+  test('A blocked sole exit at a terminal station is six-dependent',()=>{
+   const B=frame.contentWindow.OxfordBoardData;
+   const blocked=B.blockerEntrapmentStatus('longbridges','blue',new Set(['greenbanks']));
+   const clear=B.blockerEntrapmentStatus('longbridges','blue',new Set());
+   assert(blocked.status==='six-dependent','A blocker on Longbridges’ only exit (Greenbanks) must require a six to escape.');
+   assert(blocked.directions.length===1&&blocked.directions[0].exitStationId==='greenbanks'&&blocked.directions[0].status==='blocked','The blocked terminal exit was not identified in diagnostics.');
+   assert(clear.status==='single-exit'&&clear.directions[0].status==='open','A clear terminal exit should retain the single-exit classification.');
+  });
+  test('Tournament seed generator preserves known batches and creates unique larger batches',()=>{
+   const bench=frame.contentWindow.OxfordTournamentBenchmark;
+   assert(JSON.stringify(bench.buildSeedList('initial',3))===JSON.stringify([20321202,20321203,20321204]),'Original seed batch changed.');
+   assert(JSON.stringify(bench.buildSeedList('replication',3))===JSON.stringify([20321205,20321206,20321207]),'Replication seed batch changed.');
+   const seeds=bench.buildSeedList('initial',20),schedule=bench.buildSchedule(seeds,['commuter','committed-route-planner','disruption-aware']);
+   assert(seeds.length===20&&new Set(seeds).size===20&&schedule.length===120,'Twenty-seed trio should produce 120 games across six balanced seat permutations.');
+   assert(schedule.filter(row=>row.seed===seeds[0]).length===6&&schedule.filter(row=>row.seed===seeds[19]).length===6,'Each seed must contain all six seat permutations.');
   });
   test('Blockers on both sides of a non-interchange create six-dependent entrapment',()=>{
    const B=frame.contentWindow.OxfordBoardData;
@@ -1577,6 +1592,34 @@
    assert(diagnostic?.effect==='DIRECT_ANYWHERE'&&sequence,'Problem Sheet choice and consequence were not linked to the drawn card.');
    assert(player?.after.stationId===target,'The selected opponent did not direct the drawer to the intended destination.');
    assert(player.before.entrapment!=='six-dependent'&&player.after.entrapment==='six-dependent','The diagnostic did not detect the newly created six-dependent position.');
+  });
+  test('Problem Sheet records the directing player’s full destination choice and blocked-endpoint risk',()=>{
+   configure({players:[
+    {id:'p1',type:'easy',stationId:'carfax',currentLine:'red',souvenirs:[{stationId:'bodleian',visited:false},{stationId:'somerville',visited:false}]},
+    {id:'p2',type:'easy',stationId:'st_hughs',currentLine:'black',souvenirs:[{stationId:'westgate',visited:false}]},
+    {id:'p3',type:'easy',stationId:'magdalen',currentLine:'green',souvenirs:[{stationId:'parks_rd',visited:false}]}
+   ],blockers:['greenbanks']});
+   const snap=api.engineState.capture();snap.fields.phase='HAZARD_CHOICE';snap.fields.currentIdx=0;
+   snap.fields.pendingHazard={id:'problem_sheet',title:'PROBLEM SHEET',effect:'DIRECT_ANYWHERE'};
+   snap.fields.directSelection={chooserId:'p2',targetId:'p1',askedByHuman:false};
+   const result=api.gameSimulation.runTurn(snap,{policy:(type)=>type==='direct-destination'?'longbridges':undefined});
+   const event=result.trace.find(row=>row.action==='direct-destination'),analysis=event?.hazardChoiceAnalysis;
+   assert(analysis&&analysis.chooserId==='p2'&&analysis.targetPlayerId==='p1','Problem Sheet analysis did not identify drawer and directing player.');
+   const endpoint=analysis.candidates.find(row=>row.stationId==='longbridges');
+   assert(endpoint?.entrapment==='six-dependent','Problem Sheet candidate analysis missed the blocked Longbridges exit.');
+   assert(analysis.selectedDestinationId==='longbridges'&&analysis.selectedWorstCaseRank>=1,'Selected Problem Sheet destination was not ranked against the alternatives.');
+   assert(!JSON.stringify(analysis).includes('somerville')&&!JSON.stringify(analysis).includes('westgate'),'Problem Sheet analysis leaked hidden Souvenir destination IDs.');
+  });
+  test('Hazard diagnostics separate missed-turn tempo from spatial route cost',()=>{
+   const t=frame.contentWindow.OxfordTournamentBenchmark;
+   const report=t.diagnoseHazards({trace:[
+    {action:'choose-interchange',turn:4,hazardDrawIndex:0,outcome:{hazardDrawn:true,playerId:'p1',card:{id:'lecture_clash',title:'Lecture Clash',effect:'MISS_TURN'}}},
+    {action:'resolve-hazard',turn:4,hazardContext:{turn:4,actorId:'p1',cardId:'lecture_clash',effect:'MISS_TURN',drawIndex:0},outcome:{type:'miss-next-turn',playerId:'p1'}},
+    {action:'complete-turn',turn:7,outcome:{type:'next-player',playerId:'p2',skipped:[{playerId:'p1',reason:{cardTitle:'Lecture Clash'}}]}}
+   ]},{p1:'commuter'});
+   const event=report.events[0];
+   assert(event.turnEconomy.missedTurnScheduled&&event.turnEconomy.missedTurnConfirmed,'A scheduled and subsequently skipped turn was not confirmed.');
+   assert(event.affectedPlayers.length===0,'Tempo-only Hazard should not invent a spatial board change.');
   });
   test('Public Hazard diagnostics count Summer Eights and Oxford Graduate without exposing draw order',()=>{
    const t=frame.contentWindow.OxfordTournamentBenchmark;

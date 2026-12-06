@@ -1,7 +1,16 @@
 /* Matched full-game tournament runner for Oxford Game AI strategies. */
 (function(root){'use strict';
  const STRATEGIES=Object.freeze(['legacy-easy','legacy-medium','legacy-hard','fresher','commuter','don','route-planner','committed-route-planner','advance-only','advance-replan','advance-threshold-05','advance-threshold','advance-threshold-30','disruption-aware']);
+ const SEED_POOLS=Object.freeze({initial:Object.freeze([20321202,20321203,20321204]),replication:Object.freeze([20321205,20321206,20321207])});
  const perms=a=>a.length===1?[a]:a.flatMap((x,i)=>perms(a.filter((_,j)=>j!==i)).map(p=>[x,...p]));
+ function buildSeedList(seedSet='initial',count=3){
+  if(!Number.isInteger(count)||count<1||count>100)throw new RangeError('Tournament seed count must be an integer from 1 to 100.');
+  const pool=SEED_POOLS[seedSet];if(!pool)throw new Error('Unknown tournament seed set.');
+  const seeds=pool.slice(0,Math.min(count,pool.length)),base=pool[0];
+  for(let i=pool.length;i<count;i++)seeds.push((base+i*7919)>>>0);
+  if(new Set(seeds).size!==seeds.length)throw new Error('Tournament seed generator produced a duplicate seed.');
+  return seeds;
+ }
  function buildSchedule(seeds=[20321202],selectedStrategies=STRATEGIES){
   const chosen=[...new Set(selectedStrategies)].filter(s=>STRATEGIES.includes(s));
   if(chosen.length<3)throw new Error('Select at least three valid strategies for a three-player tournament.');
@@ -128,16 +137,18 @@
   (result.trace||[]).forEach(event=>{
    if(event.action==='choose-interchange'&&event.outcome?.hazardDrawn&&event.outcome.card){
     const actorId=event.outcome.playerId,card=event.outcome.card,key=[event.turn||0,actorId,event.hazardDrawIndex??event.outcome.card.id??card.effect].join('|');
-    groups.set(key,{turn:event.turn||null,actorId,actorStrategy:assignment[actorId]||null,cardId:card.id||null,effect:card.effect||null,
-     effectEvents:[],choices:[],resolutionOutcomes:[],players:{},blockersAdded:new Set(),blockersRemoved:new Set()});
+    groups.set(key,{turn:event.turn||null,traceIndex:(result.trace||[]).indexOf(event),actorId,actorStrategy:assignment[actorId]||null,cardId:card.id||null,cardTitle:card.title||card.id||null,effect:card.effect||null,
+     effectEvents:[],choices:[],choiceAnalyses:[],resolutionOutcomes:[],turnEconomyEvents:[],players:{},blockersAdded:new Set(),blockersRemoved:new Set()});
     drawsByPlayer[actorId]=(drawsByPlayer[actorId]||0)+1;drawsByEffect[card.effect]=(drawsByEffect[card.effect]||0)+1;
    }
    const context=event.hazardContext;if(!context)return;
    const key=[context.turn||event.turn||0,context.actorId,context.drawIndex??context.cardId??context.effect].join('|');
-   let group=groups.get(key);if(!group){group={turn:context.turn||event.turn||null,actorId:context.actorId,actorStrategy:assignment[context.actorId]||null,cardId:context.cardId,effect:context.effect,effectEvents:[],choices:[],resolutionOutcomes:[],players:{},blockersAdded:new Set(),blockersRemoved:new Set()};groups.set(key,group);}
+   let group=groups.get(key);if(!group){group={turn:context.turn||event.turn||null,traceIndex:(result.trace||[]).indexOf(event),actorId:context.actorId,actorStrategy:assignment[context.actorId]||null,cardId:context.cardId,cardTitle:context.cardId,effect:context.effect,effectEvents:[],choices:[],choiceAnalyses:[],resolutionOutcomes:[],turnEconomyEvents:[],players:{},blockersAdded:new Set(),blockersRemoved:new Set()};groups.set(key,group);}
    group.effectEvents.push(event.action);
    if(event.action==='resolve-hazard')group.resolutionOutcomes.push(event.outcome);
+   if(event.action==='complete-turn'||event.action==='acknowledge-skipped-turn')group.turnEconomyEvents.push({action:event.action,outcome:event.outcome});
    if(['graduate-destination','gds-branch','gds-friend','direct-friend','direct-destination','furthest-destination','relocate-blocker'].includes(event.action))group.choices.push({action:event.action,outcome:event.outcome});
+   if(event.hazardChoiceAnalysis)group.choiceAnalyses.push(event.hazardChoiceAnalysis);
    const delta=event.hazardBoardDelta;if(!delta)return;
    delta.players.forEach(row=>{
     if(!group.players[row.playerId])group.players[row.playerId]={playerId:row.playerId,before:row.before,after:row.after};
@@ -145,8 +156,11 @@
    });
    (delta.blockersAdded||[]).forEach(id=>group.blockersAdded.add(id));(delta.blockersRemoved||[]).forEach(id=>group.blockersRemoved.add(id));
   });
-  const events=[...groups.values()].map(group=>({turn:group.turn,actorId:group.actorId,actorStrategy:group.actorStrategy,cardId:group.cardId,effect:group.effect,
-   affectedPlayers:Object.values(group.players).map(row=>({playerId:row.playerId,stationChanged:row.before.stationId!==row.after.stationId,
+  const events=[...groups.values()].map(group=>{
+   const drawerRow=group.players[group.actorId],drawerTourDelta=drawerRow&&Number.isFinite(drawerRow.before.remainingTourCost)&&Number.isFinite(drawerRow.after.remainingTourCost)?drawerRow.after.remainingTourCost-drawerRow.before.remainingTourCost:null;
+   const affectedPlayers=Object.values(group.players).map(row=>{
+    const tourDelta=Number.isFinite(row.before.remainingTourCost)&&Number.isFinite(row.after.remainingTourCost)?row.after.remainingTourCost-row.before.remainingTourCost:null;
+    return {playerId:row.playerId,stationChanged:row.before.stationId!==row.after.stationId,
     stationBefore:row.before.stationId,stationAfter:row.after.stationId,lineBefore:row.before.lineId,lineAfter:row.after.lineId,
     objectiveDistanceBefore:row.before.objectiveDistance,objectiveDistanceAfter:row.after.objectiveDistance,
     remainingTourCostBefore:row.before.remainingTourCost,remainingTourCostAfter:row.after.remainingTourCost,
@@ -154,10 +168,21 @@
     objectiveDistanceChange:Number.isFinite(row.before.objectiveDistance)&&Number.isFinite(row.after.objectiveDistance)?row.after.objectiveDistance-row.before.objectiveDistance:null,
     remainingObjectivesBefore:row.before.remainingObjectives,remainingObjectivesAfter:row.after.remainingObjectives,
     entrapmentBefore:row.before.entrapment,entrapmentAfter:row.after.entrapment,
-    becameSixDependent:row.before.entrapment!=='six-dependent'&&row.after.entrapment==='six-dependent',escapedSixDependent:row.before.entrapment==='six-dependent'&&row.after.entrapment!=='six-dependent'})),
-   blockersAdded:[...group.blockersAdded],blockersRemoved:[...group.blockersRemoved],effectEvents:[...new Set(group.effectEvents)],choices:group.choices,resolutionOutcomes:group.resolutionOutcomes}));
+    becameSixDependent:row.before.entrapment!=='six-dependent'&&row.after.entrapment==='six-dependent',escapedSixDependent:row.before.entrapment==='six-dependent'&&row.after.entrapment!=='six-dependent',
+    relativeToDrawerTourCostChange:tourDelta!==null&&drawerTourDelta!==null?tourDelta-drawerTourDelta:null};
+   });
+   const turnEffect=group.effect==='EXTRA_TURN'?'extra-turn':group.effect==='MISS_TURN'?'miss-next-turn':group.effect==='GOTO_JERICHO_SKIP'?'relocation-and-miss-next-turn':null;
+   const extraTurnApplied=group.effect==='EXTRA_TURN'&&group.turnEconomyEvents.some(row=>row.action==='complete-turn'&&row.outcome?.type==='extra-turn'&&row.outcome?.playerId===group.actorId);
+   const laterEvents=(result.trace||[]).slice((group.traceIndex??-1)+1);
+   const skippedTurnObserved=laterEvents.some(event=>(event.action==='complete-turn'&&(event.outcome?.skipped||[]).some(skipped=>skipped.playerId===group.actorId&&skipped.reason?.cardTitle===group.cardTitle))||
+    (event.action==='acknowledge-skipped-turn'&&event.skippedTurn?.playerId===group.actorId&&event.skippedTurn?.cardTitle===group.cardTitle));
+   return {turn:group.turn,actorId:group.actorId,actorStrategy:group.actorStrategy,cardId:group.cardId,effect:group.effect,affectedPlayers,
+    relativeImpactDefinition:'Per-player change in blocker-aware remaining-tour cost minus the drawer’s change; positive values mean that player’s spatial route cost worsened more than the drawer’s. This excludes turn tempo.',
+    turnEconomy:{scheduledEffect:turnEffect,extraTurnApplied,missedTurnScheduled:turnEffect==='miss-next-turn'||turnEffect==='relocation-and-miss-next-turn',missedTurnConfirmed:turnEffect==='miss-next-turn'||turnEffect==='relocation-and-miss-next-turn'?skippedTurnObserved:null},
+    blockersAdded:[...group.blockersAdded],blockersRemoved:[...group.blockersRemoved],effectEvents:[...new Set(group.effectEvents)],choices:group.choices,choiceAnalyses:group.choiceAnalyses,resolutionOutcomes:group.resolutionOutcomes};
+  });
   return {drawCount:events.length,drawsByPlayer,drawsByEffect,events,
-   interpretation:'Observed consequences, not causal estimates. Objective distances are each player’s own nearest remaining objective (or Sheldonian). Remaining-tour cost is the blocker-aware Held–Karp estimate through that player’s remaining objectives and return to the Sheldonian. Only numeric costs are exported; no opponent objective station identifiers are exposed.'};
+   interpretation:'Observed consequences, not causal estimates. Objective distances and remaining-tour costs are each player’s own measures; no opponent Souvenir station identifiers are exported. Problem Sheet candidate station IDs are public board locations, with the drawer’s numeric post-arrival route cost and entrapment status evaluated for each. Relative route-cost change is measured against the drawer and excludes turn tempo; extra and missed turns are reported separately.'};
  }
  function metrics(result,assignment,elapsedMs,timings,initialPublicState,moveDecisionContexts=[]){
   const f=result.snapshot.fields, players=f.players;
@@ -297,16 +322,18 @@
   }
   games.sort((a,b)=>a.id-b.id);
   const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
-  const report={schema:'oxford-ai-tournament-v13',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 42.0 — Milestone 3.6.2 Hazard Exposure and Consequence Diagnostics',
+  const report={schema:'oxford-ai-tournament-v14',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 43.0 — Milestone 3.6.3 Hazard Exposure Model Corrections',
    randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
    method:'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
    initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},
    timingDefinition:'Decision timing measures synchronous policy-selector execution only, excluding game simulation, observation construction and rendering. gameRuntimeMs is measured once per game and is not attributed to individual strategies.',
    diagnosticDefinition:'Each game retains its full chronological event log, a redacted strategic decision context for every movement decision, public Hazard draw history, conditional remaining-card probabilities, opponent line-switch opportunity snapshots, and before/after board diagnostics for every Hazard consequence transition. Hazard acquisition context reports observed opponent draws and whether a switch-triggering line choice is available at their current station; it does not predict that they will switch. Card probabilities are conditional on a Hazard draw. Hazard consequences report each player’s own nearest-objective distance and six-dependent entrapment state without exporting opponent objective station identifiers. Exact initial Hazard order and RNG state are retained separately for reproducibility, never in policy observations.',
    strategies:selected,selectedStrategies:selected,seeds:[...new Set(schedule.map(x=>x.seed))],
+   seedConfiguration:{seedSet:options.seedSet||'custom',seedCount:new Set(schedule.map(x=>x.seed)).size,distinctSeedCount:new Set(schedule.map(x=>x.seed)).size,additionalSeedMethod:'The original three seeds in the selected set are preserved; further seeds are generated deterministically as (baseSeed + index × 7919) modulo 2^32.'},
+   statisticalUnitDefinition:'The seed is the independent randomisation unit. The six seat permutations within a seed are matched observations sharing the same underlying Souvenir allocation, initial blocker layout and Hazard deck; they are not six independent random samples.',
    scheduleDefinition:{threePlayerCombinations:true,seatPermutationsPerCombination:6,gameCount:schedule.length,completedGameCount:games.length,canResumeFromCompletedGameIds:true},
    games,summary:aggregate(games,selected),telemetryAudit:auditTelemetry(games,selected)};
   return report;
  }
- root.OxfordTournamentBenchmark=Object.freeze({STRATEGIES,buildSchedule,runOne,aggregate,runBatch,decisionSummary,diagnose,diagnoseHazards,initialBlockerLayout,auditTelemetry,compactMoveDecisionContext});
+ root.OxfordTournamentBenchmark=Object.freeze({STRATEGIES,SEED_POOLS,buildSeedList,buildSchedule,runOne,aggregate,runBatch,decisionSummary,diagnose,diagnoseHazards,initialBlockerLayout,auditTelemetry,compactMoveDecisionContext});
 })(typeof window!=='undefined'?window:globalThis);

@@ -395,7 +395,17 @@
     if (!here || !adj || !adj.has(stationId)) return { status: 'unknown', directions: [] };
     if (here.lines.size > 1) return { status: 'at-interchange', directions: [] };
     const neighbours = [...(adj.get(stationId) || [])];
-    if (neighbours.length < 2) return { status: 'single-exit', directions: [] };
+    // A terminal station has one exit, not zero risk. If its sole neighbouring
+    // station is blocked, a player cannot leave on an ordinary roll: a six is
+    // required to reopen that blocker. Preserve the distinct clear-endpoint
+    // status so callers can still distinguish an ordinary terminal position.
+    if (neighbours.length === 1) {
+      const exitStationId = neighbours[0], blocked = blockerSet.has(exitStationId);
+      return { status: blocked ? 'six-dependent' : 'single-exit',
+        directions: [{ status: blocked ? 'blocked' : 'open', exitStationId,
+          blocked, nearestInterchangeDistance: null }] };
+    }
+    if (neighbours.length < 1) return { status: 'no-exit', directions: [] };
     const directions = neighbours.map(first => {
       const queue = [{ id: first, previous: stationId, blocked: blockerSet.has(first), distance: 1 }];
       const seen = new Set(); let found = false, clearPath = false, nearestDistance = Infinity;
