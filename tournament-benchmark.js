@@ -3,21 +3,24 @@
  const STRATEGIES=Object.freeze(['legacy-easy','legacy-medium','legacy-hard','fresher','commuter','don','route-planner','committed-route-planner','advance-only','advance-replan','advance-threshold-05','advance-threshold','advance-threshold-30','disruption-aware']);
  const SEED_POOLS=Object.freeze({initial:Object.freeze([20321202,20321203,20321204]),replication:Object.freeze([20321205,20321206,20321207])});
  const perms=a=>a.length===1?[a]:a.flatMap((x,i)=>perms(a.filter((_,j)=>j!==i)).map(p=>[x,...p]));
- function buildSeedList(seedSet='initial',count=3){
+ function buildSeedList(seedSet='initial',count=3,startIndex=0){
   if(!Number.isInteger(count)||count<1||count>100)throw new RangeError('Tournament seed count must be an integer from 1 to 100.');
+  if(!Number.isInteger(startIndex)||startIndex<0||startIndex>10000)throw new RangeError('Tournament seed start index must be an integer from 0 to 10000.');
   const pool=SEED_POOLS[seedSet];if(!pool)throw new Error('Unknown tournament seed set.');
-  const seeds=pool.slice(0,Math.min(count,pool.length)),base=pool[0];
-  for(let i=pool.length;i<count;i++)seeds.push((base+i*7919)>>>0);
+  const base=pool[0],seeds=[];
+  for(let index=startIndex;index<startIndex+count;index++)seeds.push(index<pool.length?pool[index]:(base+index*7919)>>>0);
   if(new Set(seeds).size!==seeds.length)throw new Error('Tournament seed generator produced a duplicate seed.');
   return seeds;
  }
- function buildSchedule(seeds=[20321202],selectedStrategies=STRATEGIES){
+ function buildSchedule(seeds=[20321202],selectedStrategies=STRATEGIES,options={}){
   const chosen=[...new Set(selectedStrategies)].filter(s=>STRATEGIES.includes(s));
   if(chosen.length<3)throw new Error('Select at least three valid strategies for a three-player tournament.');
-  const rows=[];let id=0;
+  const rows=[];let id=0;const setOrders=options.crossSouvenirSets?perms([1,2,3]):[[1,2,3]];
   for(const seed of seeds) for(let i=0;i<chosen.length;i++) for(let j=i+1;j<chosen.length;j++) for(let k=j+1;k<chosen.length;k++){
-   const trio=[chosen[i],chosen[j],chosen[k]],matchId=`${seed}-${i}${j}${k}`;
-   for(const order of perms(trio)) rows.push({id:++id,matchId,seed,strategies:order});
+   const trio=[chosen[i],chosen[j],chosen[k]],matchId=`${seed}-${i}${j}${k}`;let seatPermutation=0;
+   for(const order of perms(trio)){seatPermutation++;let souvenirSetPermutation=0;
+    for(const setOrder of setOrders){souvenirSetPermutation++;rows.push({id:++id,matchId,seed,strategies:order,seatPermutation,souvenirSetPermutation,souvenirSetOrder:[...setOrder]});}
+   }
   }
   return rows;
  }
@@ -196,7 +199,7 @@
   const initialPublicState={
    blockers:[...(snapshot.fields.blockers||[])].sort(),
    playerStarts:snapshot.fields.players.map(p=>({id:p.id,stationId:p.stationId,line:p.currentLine||null})),
-   souvenirAllocationReplay:{method:'deterministic Fisher-Yates shuffle of non-Sheldonian station IDs; six consecutive destinations dealt to each seat',seed:options.setupSeed??null,matchId:options.matchId??null},
+   souvenirAllocationReplay:{method:'deterministic Fisher-Yates shuffle of non-Sheldonian station IDs; six consecutive destinations dealt to each Souvenir set, then assigned to seats by the recorded set permutation',seed:options.setupSeed??null,matchId:options.matchId??null,souvenirSetOrder:[...(options.souvenirSetOrder||[1,2,3])]} ,
    hazardDeckOrder:(snapshot.fields.hazardDeck||[]).map(card=>card.id),
    hazardCardCounts:(snapshot.fields.hazardDeck||[]).reduce((counts,card)=>{counts[card.id]=(counts[card.id]||0)+1;return counts;},{}),
    randomStreamsAtStart:JSON.parse(JSON.stringify(snapshot.random||null))
@@ -228,7 +231,11 @@
    const rc=a.routeCommitment;rc.averageRouteChangesPerGame=rc.games?rc.routeChanges/rc.games:0;rc.averageRouteAdvancesPerGame=rc.games?rc.routeAdvances/rc.games:0;rc.averageSuppressedNoOpMovesPerGame=rc.games?rc.suppressedNoOpMoves/rc.games:0;rc.materialSwitchRate=rc.routeChanges?rc.materialSwitches/rc.routeChanges:0;
    const rows=samples[s]||[];a.decisionTiming=decisionSummary(rows.map(x=>x.elapsedMs));const types={};rows.forEach(x=>(types[x.decisionType]??=[]).push(x.elapsedMs));Object.entries(types).forEach(([k,v])=>a.decisionTypes[k]=decisionSummary(v));
   });
-  const runtimeValues=games.map(g=>g.gameRuntimeMs||0);return {strategies:out,gameStatuses:statuses,totalGames:games.length,stalledGames:games.filter(g=>g.stallDiagnostics?.gameStalled).length,totalGameRuntimeMs:runtimeValues.reduce((a,b)=>a+b,0),averageGameRuntimeMs:runtimeValues.length?runtimeValues.reduce((a,b)=>a+b,0)/runtimeValues.length:0};
+  const seatRows={},strategySeatSet={};
+  const ensureCell=(obj,key)=>obj[key]||(obj[key]={games:0,wins:0,souvenirsTotal:0,finished:0});
+  games.forEach(g=>(g.players||[]).forEach(p=>{const seat=Number(String(p.id||'').replace(/^p/,''))||0,set=(g.souvenirSetOrder||[1,2,3])[seat-1]||null;if(!seat)return;const cell=ensureCell(seatRows,String(seat));cell.games++;cell.wins+=g.winner===p.id?1:0;cell.souvenirsTotal+=p.souvenirsCollected||0;cell.finished+=p.finished?1:0;if(set!==null){const key=`${p.strategy}|seat${seat}|set${set}`;const cross=ensureCell(strategySeatSet,key);cross.games++;cross.wins+=g.winner===p.id?1:0;cross.souvenirsTotal+=p.souvenirsCollected||0;cross.finished+=p.finished?1:0;}}));
+  const finishCells=obj=>Object.fromEntries(Object.entries(obj).map(([k,v])=>[k,{...v,winRate:v.games?v.wins/v.games:0,averageSouvenirs:v.games?v.souvenirsTotal/v.games:0,finishRate:v.games?v.finished/v.games:0}]));
+  const runtimeValues=games.map(g=>g.gameRuntimeMs||0);return {strategies:out,seatDiagnostics:{bySeat:finishCells(seatRows),byStrategySeatSouvenirSet:finishCells(strategySeatSet)},gameStatuses:statuses,totalGames:games.length,stalledGames:games.filter(g=>g.stallDiagnostics?.gameStalled).length,totalGameRuntimeMs:runtimeValues.reduce((a,b)=>a+b,0),averageGameRuntimeMs:runtimeValues.length?runtimeValues.reduce((a,b)=>a+b,0)/runtimeValues.length:0};
  }
  function auditTelemetry(games,selectedStrategies=[]){
   const issues=[],eventCounts={},routeAssessmentCounts={},decisionCounts={},moveContextCounts={},missing={eventLog:0,initialPublicState:0,decisionTiming:0,routeCommitment:0,moveDecisionContexts:0};
@@ -316,22 +323,22 @@
   const games=[...(options.initialGames||[])],completedIds=new Set(games.map(g=>g.id)),batchSize=Math.max(1,options.batchSize||1),onProgress=options.onProgress||(()=>{});
   for(let i=0;i<schedule.length;i++){
    const row=schedule[i];if(completedIds.has(row.id))continue;
-   const snapshot=createSnapshot(row),setupSeed=row.seed*1009+Number(row.matchId.split('-').slice(1).join('')),result=runOne(snapshot,row.strategies,{...options,setupSeed,matchId:row.matchId}),game={...row,...result};games.push(game);completedIds.add(row.id);
+   const snapshot=createSnapshot(row),setupSeed=row.seed*1009+Number(row.matchId.split('-').slice(1).join('')),result=runOne(snapshot,row.strategies,{...options,setupSeed,matchId:row.matchId,souvenirSetOrder:row.souvenirSetOrder||[1,2,3]}),game={...row,...result};games.push(game);completedIds.add(row.id);
    await onProgress({completed:games.length,total:schedule.length,game,index:i});
    if((i+1)%batchSize===0) await new Promise(resolve=>setTimeout(resolve,0));
   }
   games.sort((a,b)=>a.id-b.id);
   const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
-  const report={schema:'oxford-ai-tournament-v14',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 43.1 — Milestone 3.6.3.1 Problem Sheet Privacy Correction',
+  const report={schema:'oxford-ai-tournament-v15',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 44.0 — Milestone 3.6.4 Seat and Souvenir Allocation Audit',
    randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
-   method:'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
+   method:options.crossSouvenirSets?'Matched full-game three-player races across all six strategy seat permutations crossed with all six Souvenir-set assignments per seed. Each matched group shares its seed, six legal initial blockers and shuffled 70-card Hazard deck; every strategy-seat-Souvenir-set cell is observed four times per seed.':'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed, with the three Souvenir sets fixed to seats. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
    initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},
    timingDefinition:'Decision timing measures synchronous policy-selector execution only, excluding game simulation, observation construction and rendering. gameRuntimeMs is measured once per game and is not attributed to individual strategies.',
    diagnosticDefinition:'Each game retains its full chronological event log, a redacted strategic decision context for every movement decision, public Hazard draw history, conditional remaining-card probabilities, opponent line-switch opportunity snapshots, and before/after board diagnostics for every Hazard consequence transition. Hazard acquisition context reports observed opponent draws and whether a switch-triggering line choice is available at their current station; it does not predict that they will switch. Card probabilities are conditional on a Hazard draw. Hazard consequences report each player’s own nearest-objective distance and six-dependent entrapment state without exporting opponent objective station identifiers. Exact initial Hazard order and RNG state are retained separately for reproducibility, never in policy observations.',
    strategies:selected,selectedStrategies:selected,seeds:[...new Set(schedule.map(x=>x.seed))],
-   seedConfiguration:{seedSet:options.seedSet||'custom',seedCount:new Set(schedule.map(x=>x.seed)).size,distinctSeedCount:new Set(schedule.map(x=>x.seed)).size,additionalSeedMethod:'The original three seeds in the selected set are preserved; further seeds are generated deterministically as (baseSeed + index × 7919) modulo 2^32.'},
-   statisticalUnitDefinition:'The seed is the independent randomisation unit. The six seat permutations within a seed are matched observations sharing the same underlying Souvenir allocation, initial blocker layout and Hazard deck; they are not six independent random samples.',
-   scheduleDefinition:{threePlayerCombinations:true,seatPermutationsPerCombination:6,gameCount:schedule.length,completedGameCount:games.length,canResumeFromCompletedGameIds:true},
+   seedConfiguration:{seedSet:options.seedSet||'custom',seedStartIndex:options.seedStartIndex||0,seedCount:new Set(schedule.map(x=>x.seed)).size,distinctSeedCount:new Set(schedule.map(x=>x.seed)).size,additionalSeedMethod:'Seed index addresses the selected set. The original three seeds occupy indices 0–2; further seeds are generated deterministically as (baseSeed + index × 7919) modulo 2^32.'},
+   statisticalUnitDefinition:'The seed is the independent randomisation unit. Games within a seed share the same initial blocker layout and shuffled Hazard deck; seat and Souvenir-set permutations are matched assignments, not independent random samples.',
+   scheduleDefinition:{threePlayerCombinations:true,seatPermutationsPerCombination:6,souvenirSetPermutationsPerCombination:options.crossSouvenirSets?6:1,crossedSouvenirSetAudit:!!options.crossSouvenirSets,gameCount:schedule.length,completedGameCount:games.length,canResumeFromCompletedGameIds:true},
    games,summary:aggregate(games,selected),telemetryAudit:auditTelemetry(games,selected)};
   return report;
  }
