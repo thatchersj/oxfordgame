@@ -771,7 +771,7 @@
   <script src="game-simulation.js?v=3.6.0"></script>
   <script src="tournament-benchmark.js?v=3.6.0"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 40.0 — Milestone 3.6.0 Strategic Decision Diagnostics";
+    const GAME_BUILD_VERSION = "Engine Audit 40.1 — Milestone 3.6.0.1 Friendly AI Teleport Turn-State Fix";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -797,7 +797,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m3-6-0';
+            const CACHE = 'oxford-game-m3-6-0-1';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -1526,6 +1526,12 @@
         overlay.remove();
         if (!friend) return;
         if (friend.type !== 'human') {
+          // Asking an AI friend replaces the pending movement action. Clear it
+          // before teleport processing starts, because arrival may pause for a
+          // blocker relocation or Souvenir acknowledgement before its callback.
+          state.reachableMoves = [];
+          state.dieRoll = null;
+          state.directSelection = null;
           const destId = pickAIDirectionForHuman(friend, targetPlayer);
           const stName = STATION_MAP.get(destId).name;
           const msg = `${escapeHTML(targetPlayer.name)} asked <strong>${escapeHTML(friend.name)}</strong> for help and was directed to <strong>${escapeHTML(stName)}</strong>.`;
