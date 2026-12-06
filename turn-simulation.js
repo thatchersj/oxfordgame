@@ -253,10 +253,17 @@
       const refill = [...(f.hazardDiscard || [])];
       for (let i = refill.length - 1; i > 0; i--) { const j = rng.nextInt(i + 1); [refill[i], refill[j]] = [refill[j], refill[i]]; }
       f.hazardDeck = refill; f.hazardDiscard = [];
+      // Once the discard pile is reshuffled, previously drawn cards are back
+      // in the available pool. Keep lifetime history separately, but reset
+      // the public within-shuffle count used for conditional card probabilities.
+      f.publicHazardCycleDraws = [];
     }
     if (!f.hazardDeck.length) fail('No Hazard cards are available to draw');
     const card = f.hazardDeck.pop();
     f.hazardDiscard ||= []; f.hazardDiscard.push(card);
+    const draw = { cardId: card.id || null, effect: card.effect || null, playerId: f.players?.[f.currentIdx]?.id || null };
+    f.publicHazardHistory ||= []; f.publicHazardHistory.push(draw);
+    f.publicHazardCycleDraws ||= []; f.publicHazardCycleDraws.push(draw);
     storeRandom(snapshot, streams);
     return card;
   }

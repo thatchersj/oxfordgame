@@ -19,9 +19,13 @@
     f.currentIdx = observerIndex;
     const me = f.players[observerIndex];
     f.players.forEach(p => { if (p.id !== me.id) p.souvenirs = (p.souvenirs || []).map(s => ({ visited: !!s.visited })); });
-    // Card order and RNG state are engine-private. Public discard/count information
-    // remains available for card counting without exposing the future draw sequence.
+    // Future card order and RNG state are engine-private. Revealed card identities
+    // and current-shuffle draw history remain public for conditional card counting.
     f.publicHazardDeckCount = Array.isArray(f.hazardDeck) ? f.hazardDeck.length : 0;
+    // Revealed card identities are public; the future shuffled order remains private.
+    f.publicHazardHistory = copy(f.publicHazardHistory || []);
+    f.publicHazardCycleDraws = copy(f.publicHazardCycleDraws || []);
+    f.publicTurnCounts = copy(f.publicTurnCounts || {});
     f.hazardDeck = [];
     f.botTurnLogs = [];
     f.telemetryHistory = [];
@@ -148,13 +152,51 @@
       return undefined;
     }, max=config.maxTransitions || 250;
     const trace=[];
+    let activeHazardContext=null;
+    const boardDelta=(beforeFields,afterFields)=>{
+      const beforeBlockers=[...(beforeFields.blockers||[])].sort(),afterBlockers=[...(afterFields.blockers||[])].sort();
+      const beforeSet=new Set(beforeBlockers),afterSet=new Set(afterBlockers);
+      const players=beforeFields.players.map(oldPlayer=>{
+        const newPlayer=afterFields.players.find(x=>x.id===oldPlayer.id);if(!newPlayer)return null;
+        const before=movementDiagnostic(beforeFields,oldPlayer.id),after=movementDiagnostic(afterFields,oldPlayer.id);
+        const beforeVisited=(oldPlayer.souvenirs||[]).filter(x=>x.visited).length,afterVisited=(newPlayer.souvenirs||[]).filter(x=>x.visited).length;
+        const remainingTourCost=(fields,player)=>{
+          const goals=(player.souvenirs||[]).filter(x=>!x.visited).map(x=>x.stationId);
+          const planner=root.OxfordAIPolicies;
+          if(!planner?.routePlanFrom)return null;
+          const view={fields:{blockers:fields.blockers||[],players:fields.players,currentIdx:0}};
+          const plan=planner.routePlanFrom(view,player.stationId,goals,player.currentLine||null);
+          return Number.isFinite(plan?.cost)?plan.cost:null;
+        };
+        const beforeTourCost=remainingTourCost(beforeFields,oldPlayer),afterTourCost=remainingTourCost(afterFields,newPlayer);
+        const changed=oldPlayer.stationId!==newPlayer.stationId||oldPlayer.currentLine!==newPlayer.currentLine||beforeVisited!==afterVisited||
+          before.entrapment!==after.entrapment||before.objectiveDistance!==after.objectiveDistance||beforeTourCost!==afterTourCost;
+        return {playerId:oldPlayer.id,changed,before:{stationId:before.stationId,lineId:before.lineId,objectiveDistance:before.objectiveDistance,remainingTourCost:beforeTourCost,
+          remainingObjectives:before.remainingObjectives,reachableObjectives:before.reachableObjectives,blockedObjectives:before.blockedObjectives,entrapment:before.entrapment},
+          after:{stationId:after.stationId,lineId:after.lineId,objectiveDistance:after.objectiveDistance,remainingTourCost:afterTourCost,remainingObjectives:after.remainingObjectives,
+          reachableObjectives:after.reachableObjectives,blockedObjectives:after.blockedObjectives,entrapment:after.entrapment}};
+      }).filter(Boolean);
+      return {players,changedPlayers:players.filter(x=>x.changed).map(x=>x.playerId),
+        blockersBefore:beforeBlockers,blockersAfter:afterBlockers,blockersAdded:afterBlockers.filter(x=>!beforeSet.has(x)),blockersRemoved:beforeBlockers.filter(x=>!afterSet.has(x))};
+    };
     const record=(name,result)=>{
       const before=current, outcome=copy(result.outcome); current=result.snapshot;
+      if(name==='complete-turn') {
+        current.fields.publicTurnCounts ||= {};
+        const actorId=before.fields.players?.[before.fields.currentIdx]?.id;
+        if(actorId)current.fields.publicTurnCounts[actorId]=(current.fields.publicTurnCounts[actorId]||0)+1;
+        (outcome?.skipped||[]).forEach(row=>{if(row.playerId)current.fields.publicTurnCounts[row.playerId]=(current.fields.publicTurnCounts[row.playerId]||0)+1;});
+      }
+      if(name==='choose-interchange'&&outcome?.hazardDrawn&&outcome.card){
+        const history=current.fields.publicHazardHistory||[];
+        activeHazardContext={cardId:outcome.card.id||null,effect:outcome.card.effect||null,actorId:outcome.playerId||null,turn:config.simulationTurn||null,drawIndex:Math.max(0,history.length-1)};
+        if(history.length&&history[history.length-1].turn==null)history[history.length-1].turn=config.simulationTurn||null;
+        const cycle=current.fields.publicHazardCycleDraws||[];if(cycle.length&&cycle[cycle.length-1].turn==null)cycle[cycle.length-1].turn=config.simulationTurn||null;
+      }
       const event={action:name,outcome};
+      if(activeHazardContext){event.hazardContext={...activeHazardContext};if(name==='choose-interchange')event.hazardDrawIndex=activeHazardContext.drawIndex;else event.hazardBoardDelta=boardDelta(before.fields,current.fields);}
       if (name==='resolve-hazard') {
-        // resolveHazard's outcome describes the transition, not the card itself.
-        // Capture the card effect and actor from the pre-transition snapshot so
-        // post-game diagnostics can reliably identify MOVE_ALL_BLOCKERS.
+        // Retain the original fields for existing diagnostics and consumers.
         event.hazardEffect=before.fields.pendingHazard?.effect || null;
         event.hazardActorId=before.fields.players?.[before.fields.currentIdx]?.id ?? null;
       }
@@ -164,6 +206,7 @@
       }
       if (name==='relocate-blocker') event.blockerLayout={count:current.fields.blockers.size,source:current.fields.blockerSequence?.source||null};
       trace.push(event); transitions++;
+      if(activeHazardContext&&(current.fields.phase==='TURN_COMPLETE'||current.fields.phase==='GAME_OVER'||name==='acknowledge-skipped-turn'))activeHazardContext=null;
     };
     while (transitions < max) {
       const f=current.fields, phase=f.phase, p=f.players[f.currentIdx];

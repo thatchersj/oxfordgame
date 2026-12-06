@@ -771,7 +771,7 @@
   <script src="game-simulation.js?v=3.6.0"></script>
   <script src="tournament-benchmark.js?v=3.6.0"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 41.1 — Milestone 3.6.1.1 Hazard Fixture Correction";
+    const GAME_BUILD_VERSION = "Engine Audit 42.0 — Milestone 3.6.2 Hazard Exposure and Consequence Diagnostics";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -797,7 +797,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m3-6-1';
+            const CACHE = 'oxford-game-m3-6-2';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -975,6 +975,9 @@
       initialBlockersLeft: [],
       hazardDeck: [],
       hazardDiscard: [],
+      publicHazardHistory: [],
+      publicHazardCycleDraws: [],
+      publicTurnCounts: {},
       dieRoll: null,
       reachableMoves: [],
       pendingMoveOption: null,
@@ -1027,9 +1030,12 @@
     }
 
     function drawHazard() {
-      if (state.hazardDeck.length === 0) { state.hazardDeck = shuffle(state.hazardDiscard, 'hazard'); state.hazardDiscard = []; }
+      if (state.hazardDeck.length === 0) { state.hazardDeck = shuffle(state.hazardDiscard, 'hazard'); state.hazardDiscard = []; state.publicHazardCycleDraws = []; }
       const card = state.hazardDeck.pop();
       state.hazardDiscard.push(card);
+      const draw = { cardId: card.id || null, effect: card.effect || null, playerId: state.players[state.currentIdx]?.id ?? null };
+      state.publicHazardHistory.push(draw);
+      state.publicHazardCycleDraws.push(draw);
       document.getElementById('hud-hazard-count').textContent = state.hazardDeck.length;
       return card;
     }
@@ -1100,6 +1106,9 @@
       state.blockers.clear();
       state.hazardDeck = buildDeck();
       state.hazardDiscard = [];
+      state.publicHazardHistory = [];
+      state.publicHazardCycleDraws = [];
+      state.publicTurnCounts = {};
       state.dieRoll = null;
       state.reachableMoves = [];
       state.directSelection = null;
@@ -3366,6 +3375,9 @@
       state.initialBlockersLeft = [];
       state.hazardDeck = [];
       state.hazardDiscard = [];
+      state.publicHazardHistory = [];
+      state.publicHazardCycleDraws = [];
+      state.publicTurnCounts = {};
       state.dieRoll = null;
       state.reachableMoves = [];
       state.pendingMoveOption = null;
@@ -3500,6 +3512,9 @@
           state.pendingHazard = config.pendingHazard ? { ...config.pendingHazard } : null;
           state.hazardDeck = config.hazardDeck ? config.hazardDeck.map(c => ({ ...c })) : [];
           state.hazardDiscard = config.hazardDiscard ? config.hazardDiscard.map(c => ({ ...c })) : [];
+          state.publicHazardHistory = config.publicHazardHistory ? window.OxfordEngineState.cloneValue(config.publicHazardHistory) : [];
+          state.publicHazardCycleDraws = config.publicHazardCycleDraws ? window.OxfordEngineState.cloneValue(config.publicHazardCycleDraws) : [];
+          state.publicTurnCounts = config.publicTurnCounts ? window.OxfordEngineState.cloneValue(config.publicTurnCounts) : {};
           state.graduateSelection = null;
           state.gdsSelection = null;
           state.furthestSelection = null;

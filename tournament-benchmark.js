@@ -93,21 +93,75 @@
     disruptionAdjustedRouteOrder:adjusted?.order||[]};
   });
   const discard=(f.hazardDiscard||[]).map(card=>({id:card.id,effect:card.effect}));
-  const discardCounts={};discard.forEach(card=>{discardCounts[card.id]=(discardCounts[card.id]||0)+1;});
+  const cycleDraws=(f.publicHazardCycleDraws||[]).length?(f.publicHazardCycleDraws||[]):(f.hazardDiscard||[]);
+  const cycleCounts={};cycleDraws.forEach(card=>{const id=card.cardId||card.id;if(id)cycleCounts[id]=(cycleCounts[id]||0)+1;});
   const hazardCardCounts={};Object.entries(initialHazardCardCounts||{}).forEach(([id,count])=>{
-   hazardCardCounts[id]={initialCount:count,discardedCount:discardCounts[id]||0,
-    remainingCount:Math.max(0,count-(discardCounts[id]||0))};
+   const drawn=cycleCounts[id]||0,remaining=Math.max(0,count-drawn);
+   hazardCardCounts[id]={initialCount:count,drawnThisShuffle:drawn,remainingCount:remaining,
+    probabilityOnNextDraw:(f.publicHazardDeckCount||0)>0?remaining/f.publicHazardDeckCount:0};
   });
+  const history=f.publicHazardHistory||[];
+  const drawsByPlayer={};history.forEach(draw=>{if(draw.playerId)drawsByPlayer[draw.playerId]=(drawsByPlayer[draw.playerId]||0)+1;});
+  const completedTurnsByPlayer=f.publicTurnCounts||{};
+  const opponentAcquisitionContext=players.filter(x=>x.id!==active?.id).map(opponent=>{
+   const meta=B.STATION_MAP.get(opponent.stationId),lines=meta?[...meta.lines]:[];
+   const hasAlternativeLine=!!(meta&&meta.lines.size>1&&opponent.currentLine&&lines.some(line=>line!==opponent.currentLine));
+   return {playerId:opponent.id,stationId:opponent.stationId,currentLine:opponent.currentLine,
+    observedHazardDraws:drawsByPlayer[opponent.id]||0,completedTurnsObserved:completedTurnsByPlayer[opponent.id]||0,
+    observedHazardDrawsPerCompletedTurn:(completedTurnsByPlayer[opponent.id]||0)>0?(drawsByPlayer[opponent.id]||0)/completedTurnsByPlayer[opponent.id]:null,
+    atInterchange:!!(meta&&meta.lines.size>1),
+    hasAlternativeLineAtCurrentStation:hasAlternativeLine,alternativeLines:hasAlternativeLine?lines.filter(line=>line!==opponent.currentLine):[]};
+  });
+  const cardProbabilities=Object.entries(hazardCardCounts).map(([id,row])=>({cardId:id,remainingCount:row.remainingCount,
+   probabilityOnNextDraw:row.probabilityOnNextDraw}));
   return {playerId:record.playerId,strategy:record.strategy,turn:record.turn,
    state:{currentIdx:f.currentIdx,dieRoll:f.dieRoll,blockers:[...blockers],players},moves,chosen,
    strategicAssessment:{remainingObjectives:goals,objectiveAssessments,
     baselineRoute:baselineRoute?{cost:Number.isFinite(baselineRoute.cost)?baselineRoute.cost:null,order:baselineRoute.order||[]}:null,
     candidateRouteCosts,disruptionModel:{weight:0.15,exposureRadius:4,maxExposedLegDistance:8,formula:'max(0, 4 - nearest opponent blocker-aware distance) × min(objective-leg distance, 8) × 0.15',usesOnlyPublicPositions:true},publicHazards:{deckRemaining:Number.isFinite(f.publicHazardDeckCount)?f.publicHazardDeckCount:null,
-     discard,cardCounts:hazardCardCounts}}};
+     discard,cardCounts:hazardCardCounts,cardProbabilities,drawsObserved:history.length,drawsByPlayer,
+     currentShuffleDrawCount:cycleDraws.length,opponentAcquisitionContext,completedTurnsByPlayer,
+     interpretation:'Card probabilities are conditional on a Hazard being drawn. Per-player draw rates are observed draws divided by completed turns. Current interchange data describes local line options only; it is not a prediction that the player will switch lines.'}}};
+ }
+ function diagnoseHazards(result,assignment={}){
+  const groups=new Map(),drawsByPlayer={},drawsByEffect={};
+  (result.trace||[]).forEach(event=>{
+   if(event.action==='choose-interchange'&&event.outcome?.hazardDrawn&&event.outcome.card){
+    const actorId=event.outcome.playerId,card=event.outcome.card,key=[event.turn||0,actorId,event.hazardDrawIndex??event.outcome.card.id??card.effect].join('|');
+    groups.set(key,{turn:event.turn||null,actorId,actorStrategy:assignment[actorId]||null,cardId:card.id||null,effect:card.effect||null,
+     effectEvents:[],choices:[],resolutionOutcomes:[],players:{},blockersAdded:new Set(),blockersRemoved:new Set()});
+    drawsByPlayer[actorId]=(drawsByPlayer[actorId]||0)+1;drawsByEffect[card.effect]=(drawsByEffect[card.effect]||0)+1;
+   }
+   const context=event.hazardContext;if(!context)return;
+   const key=[context.turn||event.turn||0,context.actorId,context.drawIndex??context.cardId??context.effect].join('|');
+   let group=groups.get(key);if(!group){group={turn:context.turn||event.turn||null,actorId:context.actorId,actorStrategy:assignment[context.actorId]||null,cardId:context.cardId,effect:context.effect,effectEvents:[],choices:[],resolutionOutcomes:[],players:{},blockersAdded:new Set(),blockersRemoved:new Set()};groups.set(key,group);}
+   group.effectEvents.push(event.action);
+   if(event.action==='resolve-hazard')group.resolutionOutcomes.push(event.outcome);
+   if(['graduate-destination','gds-branch','gds-friend','direct-friend','direct-destination','furthest-destination','relocate-blocker'].includes(event.action))group.choices.push({action:event.action,outcome:event.outcome});
+   const delta=event.hazardBoardDelta;if(!delta)return;
+   delta.players.forEach(row=>{
+    if(!group.players[row.playerId])group.players[row.playerId]={playerId:row.playerId,before:row.before,after:row.after};
+    else group.players[row.playerId].after=row.after;
+   });
+   (delta.blockersAdded||[]).forEach(id=>group.blockersAdded.add(id));(delta.blockersRemoved||[]).forEach(id=>group.blockersRemoved.add(id));
+  });
+  const events=[...groups.values()].map(group=>({turn:group.turn,actorId:group.actorId,actorStrategy:group.actorStrategy,cardId:group.cardId,effect:group.effect,
+   affectedPlayers:Object.values(group.players).map(row=>({playerId:row.playerId,stationChanged:row.before.stationId!==row.after.stationId,
+    stationBefore:row.before.stationId,stationAfter:row.after.stationId,lineBefore:row.before.lineId,lineAfter:row.after.lineId,
+    objectiveDistanceBefore:row.before.objectiveDistance,objectiveDistanceAfter:row.after.objectiveDistance,
+    remainingTourCostBefore:row.before.remainingTourCost,remainingTourCostAfter:row.after.remainingTourCost,
+    remainingTourCostChange:Number.isFinite(row.before.remainingTourCost)&&Number.isFinite(row.after.remainingTourCost)?row.after.remainingTourCost-row.before.remainingTourCost:null,
+    objectiveDistanceChange:Number.isFinite(row.before.objectiveDistance)&&Number.isFinite(row.after.objectiveDistance)?row.after.objectiveDistance-row.before.objectiveDistance:null,
+    remainingObjectivesBefore:row.before.remainingObjectives,remainingObjectivesAfter:row.after.remainingObjectives,
+    entrapmentBefore:row.before.entrapment,entrapmentAfter:row.after.entrapment,
+    becameSixDependent:row.before.entrapment!=='six-dependent'&&row.after.entrapment==='six-dependent',escapedSixDependent:row.before.entrapment==='six-dependent'&&row.after.entrapment!=='six-dependent'})),
+   blockersAdded:[...group.blockersAdded],blockersRemoved:[...group.blockersRemoved],effectEvents:[...new Set(group.effectEvents)],choices:group.choices,resolutionOutcomes:group.resolutionOutcomes}));
+  return {drawCount:events.length,drawsByPlayer,drawsByEffect,events,
+   interpretation:'Observed consequences, not causal estimates. Objective distances are each player’s own nearest remaining objective (or Sheldonian). Remaining-tour cost is the blocker-aware Held–Karp estimate through that player’s remaining objectives and return to the Sheldonian. Only numeric costs are exported; no opponent objective station identifiers are exposed.'};
  }
  function metrics(result,assignment,elapsedMs,timings,initialPublicState,moveDecisionContexts=[]){
   const f=result.snapshot.fields, players=f.players;
-  return {status:result.status,winner:result.winner||f.finishOrder?.[0]||null,turns:result.turns,transitions:result.transitions,gameRuntimeMs:elapsedMs,eventLog:(result.trace||[]).map(e=>JSON.parse(JSON.stringify(e))),initialPublicState,
+  return {status:result.status,winner:result.winner||f.finishOrder?.[0]||null,turns:result.turns,transitions:result.transitions,gameRuntimeMs:elapsedMs,eventLog:(result.trace||[]).map(e=>JSON.parse(JSON.stringify(e))),initialPublicState,hazardDiagnostics:diagnoseHazards(result,assignment),
    decisionTiming:timings.map(x=>({...x,strategy:assignment[x.playerId]})),moveDecisionContexts,stallDiagnostics:diagnose(result,assignment),routeCommitment:result.policyDiagnostics||{},
    players:players.map(p=>({id:p.id,strategy:assignment[p.id],stationId:p.stationId,souvenirsCollected:(p.souvenirs||[]).filter(s=>s.visited).length,souvenirsRemaining:(p.souvenirs||[]).filter(s=>!s.visited).length,finished:(p.souvenirs||[]).every(s=>s.visited)&&p.stationId==='sheldonian'}))};
  }
@@ -177,14 +231,26 @@
     const legal=(context.moves||[]).some(m=>m.stationId===context.chosen?.stationId&&(m.lineId||null)===(context.chosen?.lineId||null)&&m.steps===context.chosen?.steps);
     if(!legal)issues.push({game:label,contextIndex,field:'chosen',reason:'selected move is not present in the legal move list'});
     const strategic=context.strategicAssessment,hazards=strategic?.publicHazards;
-    if(!strategic||!Array.isArray(strategic.remainingObjectives)||!Array.isArray(strategic.objectiveAssessments)||!Array.isArray(strategic.candidateRouteCosts)||!strategic.candidateRouteCosts.every(x=>Number.isFinite(x.disruptionAdjustedRouteCost)&&Array.isArray(x.disruptionAdjustedRouteOrder))||!strategic.objectiveAssessments.every(x=>x.opponentExposure&&Number.isFinite(x.opponentExposure.penaltyPerTravelStepAtDefaultWeight))||!hazards||!Number.isFinite(hazards.deckRemaining)||!hazards.cardCounts||!Array.isArray(hazards.discard)||!strategic.disruptionModel||strategic.disruptionModel.weight!==0.15||strategic.disruptionModel.exposureRadius!==4||strategic.disruptionModel.maxExposedLegDistance!==8||strategic.disruptionModel.usesOnlyPublicPositions!==true)issues.push({game:label,contextIndex,field:'strategicAssessment',reason:'public strategic decision assessment is incomplete'});
+    if(!strategic||!Array.isArray(strategic.remainingObjectives)||!Array.isArray(strategic.objectiveAssessments)||!Array.isArray(strategic.candidateRouteCosts)||!strategic.candidateRouteCosts.every(x=>Number.isFinite(x.disruptionAdjustedRouteCost)&&Array.isArray(x.disruptionAdjustedRouteOrder))||!strategic.objectiveAssessments.every(x=>x.opponentExposure&&Number.isFinite(x.opponentExposure.penaltyPerTravelStepAtDefaultWeight))||!hazards||!Number.isFinite(hazards.deckRemaining)||!hazards.cardCounts||!Array.isArray(hazards.discard)||!Array.isArray(hazards.cardProbabilities)||!Array.isArray(hazards.opponentAcquisitionContext)||!Number.isInteger(hazards.drawsObserved)||!strategic.disruptionModel||strategic.disruptionModel.weight!==0.15||strategic.disruptionModel.exposureRadius!==4||strategic.disruptionModel.maxExposedLegDistance!==8||strategic.disruptionModel.usesOnlyPublicPositions!==true)issues.push({game:label,contextIndex,field:'strategicAssessment',reason:'public strategic decision assessment is incomplete'});
     if(hazards){
-     if(Object.keys(hazards.cardCounts||{}).some(id=>!Number.isInteger(hazards.cardCounts[id].remainingCount)||hazards.cardCounts[id].remainingCount<0||hazards.cardCounts[id].remainingCount>hazards.cardCounts[id].initialCount))issues.push({game:label,contextIndex,field:'publicHazards',reason:'public hazard remaining-card counts are invalid'});
+     if(Object.keys(hazards.cardCounts||{}).some(id=>!Number.isInteger(hazards.cardCounts[id].remainingCount)||hazards.cardCounts[id].remainingCount<0||hazards.cardCounts[id].remainingCount>hazards.cardCounts[id].initialCount||!Number.isFinite(hazards.cardCounts[id].probabilityOnNextDraw)||hazards.cardCounts[id].probabilityOnNextDraw<0||hazards.cardCounts[id].probabilityOnNextDraw>1))issues.push({game:label,contextIndex,field:'publicHazards',reason:'public hazard remaining-card counts are invalid'});
      const counted=Object.values(hazards.cardCounts||{}).reduce((n,x)=>n+x.remainingCount,0);
      if(counted!==hazards.deckRemaining)issues.push({game:label,contextIndex,field:'publicHazards',reason:'public remaining-card counts do not reconcile with the deck count',counted,deckRemaining:hazards.deckRemaining});
     }
     const matching=(g.eventLog||[]).some(e=>e.action==='move'&&e.turn===context.turn&&e.outcome?.playerId===playerId&&e.outcome?.stationId===context.chosen?.stationId&&(e.outcome?.lineId||null)===(context.chosen?.lineId||null)&&e.outcome?.steps===context.chosen?.steps);
     if(!matching)issues.push({game:label,contextIndex,field:'eventLog',reason:'selected move context does not match the recorded game transition'});
+   });
+   const hazardDrawEvents=(g.eventLog||[]).filter(e=>e.action==='choose-interchange'&&e.outcome?.hazardDrawn);
+   if(!g.hazardDiagnostics||!Array.isArray(g.hazardDiagnostics.events))issues.push({game:label,field:'hazardDiagnostics',reason:'per-game Hazard consequence diagnostics are missing'});
+   else {
+    if(g.hazardDiagnostics.drawCount!==hazardDrawEvents.length||g.hazardDiagnostics.events.length!==hazardDrawEvents.length)
+     issues.push({game:label,field:'hazardDiagnostics',reason:'Hazard draw summary does not reconcile with the event log',drawEvents:hazardDrawEvents.length,summaryDraws:g.hazardDiagnostics.drawCount,summaryEvents:g.hazardDiagnostics.events.length});
+    const totalByPlayer=Object.values(g.hazardDiagnostics.drawsByPlayer||{}).reduce((n,x)=>n+x,0);
+    if(totalByPlayer!==hazardDrawEvents.length)issues.push({game:label,field:'hazardDiagnostics',reason:'Per-player Hazard draw counts do not reconcile with total draws'});
+   }
+   hazardDrawEvents.forEach((draw,index)=>{
+    const linked=(g.eventLog||[]).some(e=>e.hazardContext?.actorId===draw.outcome.playerId&&e.hazardContext?.effect===draw.outcome.card?.effect&&e.hazardContext?.turn===draw.turn&&e.hazardContext?.drawIndex===draw.hazardDrawIndex&&e.hazardBoardDelta);
+    if(!linked)issues.push({game:label,eventIndex:index,field:'hazardEventContext',reason:'Hazard draw has no linked board-consequence telemetry'});
    });
    (g.strategies||[]).forEach(strategy=>{
      const expected=(g.decisionTiming||[]).filter(d=>d.strategy===strategy&&d.decisionType==='move').length;
@@ -218,8 +284,8 @@
   const routeStrategies=required.filter(s=>['route-planner','committed-route-planner','disruption-aware'].includes(s)||s.startsWith('advance-'));
   const missingRouteAssessments=routeStrategies.filter(s=>!(routeAssessmentCounts[s]>0));
   missingRouteAssessments.forEach(strategy=>issues.push({field:'routeCommitment.assessments',strategy,reason:'selected route strategy produced no exported route assessments'}));
-  return {schema:'oxford-ai-telemetry-audit-v4',gamesAudited:games.length,passed:issues.length===0,issues,missing,absentStrategies,missingRouteAssessments,eventCounts,decisionCounts,routeAssessmentCounts,moveContextCounts,
-   checks:{eventHistoryPreserved:missing.eventLog===0,initialConditionsReproducible:missing.initialPublicState===0,decisionTimingsPresent:missing.decisionTiming===0,routeTelemetryContainerPresent:missing.routeCommitment===0,moveDecisionContextsPresent:missing.moveDecisionContexts===0,moveDecisionContextsReconcile:!issues.some(x=>x.field==='moveDecisionContexts'||x.field==='chosen'||x.field==='eventLog'||x.field==='privacy'||x.field==='strategicAssessment'||x.field==='publicHazards'||x.field==='disruptionAssessment'),strategicAssessmentPresent:!issues.some(x=>x.field==='strategicAssessment'),publicHazardCountsReconcile:!issues.some(x=>x.field==='publicHazards'),selectedStrategiesRepresented:absentStrategies.length===0,routeAssessmentsPresent:missingRouteAssessments.length===0,routeAssessmentTurnsPresent:!issues.some(x=>x.field==='turn'),assessmentCountersReconcile:!issues.some(x=>x.field==='reassessments'),routeAdvancementCountersReconcile:!issues.some(x=>x.field==='routeAdvances')}};
+  return {schema:'oxford-ai-telemetry-audit-v5',gamesAudited:games.length,passed:issues.length===0,issues,missing,absentStrategies,missingRouteAssessments,eventCounts,decisionCounts,routeAssessmentCounts,moveContextCounts,
+   checks:{eventHistoryPreserved:missing.eventLog===0,initialConditionsReproducible:missing.initialPublicState===0,decisionTimingsPresent:missing.decisionTiming===0,routeTelemetryContainerPresent:missing.routeCommitment===0,moveDecisionContextsPresent:missing.moveDecisionContexts===0,moveDecisionContextsReconcile:!issues.some(x=>x.field==='moveDecisionContexts'||x.field==='chosen'||x.field==='eventLog'||x.field==='privacy'||x.field==='strategicAssessment'||x.field==='publicHazards'||x.field==='disruptionAssessment'),strategicAssessmentPresent:!issues.some(x=>x.field==='strategicAssessment'),publicHazardCountsReconcile:!issues.some(x=>x.field==='publicHazards'),selectedStrategiesRepresented:absentStrategies.length===0,routeAssessmentsPresent:missingRouteAssessments.length===0,routeAssessmentTurnsPresent:!issues.some(x=>x.field==='turn'),assessmentCountersReconcile:!issues.some(x=>x.field==='reassessments'),routeAdvancementCountersReconcile:!issues.some(x=>x.field==='routeAdvances'),hazardEventDiagnosticsReconcile:!issues.some(x=>x.field==='hazardDiagnostics'||x.field==='hazardEventContext')}};
  }
  async function runBatch(schedule,createSnapshot,options={}){
   const games=[...(options.initialGames||[])],completedIds=new Set(games.map(g=>g.id)),batchSize=Math.max(1,options.batchSize||1),onProgress=options.onProgress||(()=>{});
@@ -231,16 +297,16 @@
   }
   games.sort((a,b)=>a.id-b.id);
   const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
-  const report={schema:'oxford-ai-tournament-v12',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 41.0 — Milestone 3.6.1 Disruption-Aware Objective Selection',
+  const report={schema:'oxford-ai-tournament-v13',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 42.0 — Milestone 3.6.2 Hazard Exposure and Consequence Diagnostics',
    randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
    method:'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
    initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},
    timingDefinition:'Decision timing measures synchronous policy-selector execution only, excluding game simulation, observation construction and rendering. gameRuntimeMs is measured once per game and is not attributed to individual strategies.',
-   diagnosticDefinition:'Each game retains its full chronological event log and a strategic decision context for every strategy movement decision. Each context records only the acting player’s own remaining objectives, public player positions, blockers, legal moves, blocker-aware and clear objective distances, opponent distances to each own objective, baseline and candidate route costs, and public Hazard deck/discard counts. The disruption-aware policy adds a transparent proximity proxy: for each objective, exposure cost = max(0, 4 - nearest opponent blocker-aware distance) × min(objective-leg distance, 8) × 0.15. It does not infer opponent objectives or future actions. Exact initial Hazard order and RNG state are retained separately only for reproducibility; neither is included in policy observations or per-decision public hazard counts. Opponent Souvenir destinations are redacted.',
+   diagnosticDefinition:'Each game retains its full chronological event log, a redacted strategic decision context for every movement decision, public Hazard draw history, conditional remaining-card probabilities, opponent line-switch opportunity snapshots, and before/after board diagnostics for every Hazard consequence transition. Hazard acquisition context reports observed opponent draws and whether a switch-triggering line choice is available at their current station; it does not predict that they will switch. Card probabilities are conditional on a Hazard draw. Hazard consequences report each player’s own nearest-objective distance and six-dependent entrapment state without exporting opponent objective station identifiers. Exact initial Hazard order and RNG state are retained separately for reproducibility, never in policy observations.',
    strategies:selected,selectedStrategies:selected,seeds:[...new Set(schedule.map(x=>x.seed))],
    scheduleDefinition:{threePlayerCombinations:true,seatPermutationsPerCombination:6,gameCount:schedule.length,completedGameCount:games.length,canResumeFromCompletedGameIds:true},
    games,summary:aggregate(games,selected),telemetryAudit:auditTelemetry(games,selected)};
   return report;
  }
- root.OxfordTournamentBenchmark=Object.freeze({STRATEGIES,buildSchedule,runOne,aggregate,runBatch,decisionSummary,diagnose,initialBlockerLayout,auditTelemetry,compactMoveDecisionContext});
+ root.OxfordTournamentBenchmark=Object.freeze({STRATEGIES,buildSchedule,runOne,aggregate,runBatch,decisionSummary,diagnose,diagnoseHazards,initialBlockerLayout,auditTelemetry,compactMoveDecisionContext});
 })(typeof window!=='undefined'?window:globalThis);

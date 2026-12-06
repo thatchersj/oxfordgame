@@ -8,7 +8,7 @@
   const VERSION = 1;
   const STATE_FIELDS = Object.freeze([
     'phase', 'players', 'currentIdx', 'blockers', 'initialBlockersLeft',
-    'hazardDeck', 'hazardDiscard', 'dieRoll', 'reachableMoves',
+    'hazardDeck', 'hazardDiscard', 'publicHazardHistory', 'publicHazardCycleDraws', 'publicTurnCounts', 'dieRoll', 'reachableMoves',
     'pendingMoveOption', 'graduateSelection', 'gdsSelection', 'furthestSelection',
     'pendingHazard', 'pendingBotHazardSummary', 'directSelection',
     'blockerMovesLeft', 'blockerActorId', 'blockerSequence',

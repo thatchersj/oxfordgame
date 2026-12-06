@@ -19,7 +19,7 @@
 <div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 2,184 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Completed games are checkpointed in this browser so an interrupted tournament can be resumed.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.6.1.1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.6.1.1"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.6.2"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.6.2"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -91,10 +91,10 @@
  $('download-ai').addEventListener('click',()=>{
    if(!diagnosticsReport){$('diag-status').textContent='Pending — the full report is not ready yet.';return;}
    const blob=new Blob([JSON.stringify(diagnosticsReport,null,2)],{type:'application/json'});
-   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-milestone-3.6.1-ai-diagnostics.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-milestone-3.6.2-ai-diagnostics.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
  });
  $('tournament').addEventListener('click',()=>runTournament(false));
- $('download-tournament').addEventListener('click',()=>{if(!tournamentReport)return;const blob=new Blob([JSON.stringify(tournamentReport,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-milestone-3.6.1-ai-tournament.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);});
+ $('download-tournament').addEventListener('click',()=>{if(!tournamentReport)return;const blob=new Blob([JSON.stringify(tournamentReport,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='oxford-game-milestone-3.6.2-ai-tournament.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);});
  const tournamentStrategies=['legacy-easy','legacy-medium','legacy-hard','fresher','commuter','don','route-planner','committed-route-planner','advance-only','advance-replan','advance-threshold-05','advance-threshold','advance-threshold-30','disruption-aware'];
  function getSelectedStrategies(){return tournamentStrategies.filter(s=>$('strategy-'+s).checked);}
  function updateTournamentEstimate(){
@@ -1459,8 +1459,8 @@
   });
   test('Tournament telemetry audit verifies event, setup, timing, route and counterfactual decision records',()=>{
     const t=frame.contentWindow.OxfordTournamentBenchmark;
-    const context={playerId:'p1',strategy:'advance-only',turn:1,state:{currentIdx:0,dieRoll:2,blockers:[],players:[{id:'p1',stationId:'sheldonian',currentLine:'green',recentStations:[],souvenirs:[{stationId:'blackwells',visited:false}]},{id:'p2',stationId:'carfax',currentLine:'red',recentStations:[],souvenirs:[{visited:false}]}]},moves:[{stationId:'blackwells',lineId:'green',steps:1,path:['sheldonian','blackwells'],reopenedBlockers:[]}],chosen:{stationId:'blackwells',lineId:'green',steps:1,path:['sheldonian','blackwells'],reopenedBlockers:[]},strategicAssessment:{remainingObjectives:['blackwells'],objectiveAssessments:[{stationId:'blackwells',clearDistance:2,blockerAwareDistance:2,blockerDetour:0,objectiveBlocked:false,opponentDistances:[{playerId:'p2',stationId:'carfax',distanceToObjective:3}],opponentExposure:{nearestOpponentDistance:3,exposure:1,penaltyPerTravelStepAtDefaultWeight:0.15}}],baselineRoute:{cost:4,order:['blackwells']},candidateRouteCosts:[{stationId:'blackwells',lineId:'green',steps:1,collectsObjective:true,routeCost:2,routeOrder:[],disruptionAdjustedRouteCost:2.15,disruptionAdjustedRouteOrder:[]}],disruptionModel:{weight:0.15,exposureRadius:4,maxExposedLegDistance:8,formula:'max(0, 4 - nearest opponent blocker-aware distance) × min(objective-leg distance, 8) × 0.15',usesOnlyPublicPositions:true},publicHazards:{deckRemaining:69,discard:[{id:'work_handed_in',effect:'EXTRA_TURN'}],cardCounts:{summer_eights:{initialCount:4,discardedCount:0,remainingCount:4},oxford_graduate:{initialCount:5,discardedCount:0,remainingCount:5},work_handed_in:{initialCount:8,discardedCount:1,remainingCount:7},other_hazards:{initialCount:53,discardedCount:0,remainingCount:53}}}}};
-    const game={id:1,strategies:['legacy-medium','advance-only','advance-threshold'],eventLog:[{action:'move',turn:1,outcome:{playerId:'p1',stationId:'blackwells',lineId:'green',steps:1}},{action:'resolve-hazard'}],
+    const context={playerId:'p1',strategy:'advance-only',turn:1,state:{currentIdx:0,dieRoll:2,blockers:[],players:[{id:'p1',stationId:'sheldonian',currentLine:'green',recentStations:[],souvenirs:[{stationId:'blackwells',visited:false}]},{id:'p2',stationId:'carfax',currentLine:'red',recentStations:[],souvenirs:[{visited:false}]}]},moves:[{stationId:'blackwells',lineId:'green',steps:1,path:['sheldonian','blackwells'],reopenedBlockers:[]}],chosen:{stationId:'blackwells',lineId:'green',steps:1,path:['sheldonian','blackwells'],reopenedBlockers:[]},strategicAssessment:{remainingObjectives:['blackwells'],objectiveAssessments:[{stationId:'blackwells',clearDistance:2,blockerAwareDistance:2,blockerDetour:0,objectiveBlocked:false,opponentDistances:[{playerId:'p2',stationId:'carfax',distanceToObjective:3}],opponentExposure:{nearestOpponentDistance:3,exposure:1,penaltyPerTravelStepAtDefaultWeight:0.15}}],baselineRoute:{cost:4,order:['blackwells']},candidateRouteCosts:[{stationId:'blackwells',lineId:'green',steps:1,collectsObjective:true,routeCost:2,routeOrder:[],disruptionAdjustedRouteCost:2.15,disruptionAdjustedRouteOrder:[]}],disruptionModel:{weight:0.15,exposureRadius:4,maxExposedLegDistance:8,formula:'max(0, 4 - nearest opponent blocker-aware distance) × min(objective-leg distance, 8) × 0.15',usesOnlyPublicPositions:true},publicHazards:{deckRemaining:69,discard:[{id:'work_handed_in',effect:'EXTRA_TURN'}],cardCounts:{summer_eights:{initialCount:4,drawnThisShuffle:0,remainingCount:4,probabilityOnNextDraw:4/69},oxford_graduate:{initialCount:5,drawnThisShuffle:0,remainingCount:5,probabilityOnNextDraw:5/69},work_handed_in:{initialCount:8,drawnThisShuffle:1,remainingCount:7,probabilityOnNextDraw:7/69},other_hazards:{initialCount:53,drawnThisShuffle:0,remainingCount:53,probabilityOnNextDraw:53/69}},cardProbabilities:[{cardId:'summer_eights',remainingCount:4,probabilityOnNextDraw:4/69},{cardId:'oxford_graduate',remainingCount:5,probabilityOnNextDraw:5/69},{cardId:'work_handed_in',remainingCount:7,probabilityOnNextDraw:7/69},{cardId:'other_hazards',remainingCount:53,probabilityOnNextDraw:53/69}],drawsObserved:1,drawsByPlayer:{p1:1},currentShuffleDrawCount:1,completedTurnsByPlayer:{p1:1},opponentAcquisitionContext:[{playerId:'p2',stationId:'carfax',currentLine:'red',observedHazardDraws:0,completedTurnsObserved:0,observedHazardDrawsPerCompletedTurn:null,atInterchange:false,hasAlternativeLineAtCurrentStation:false,alternativeLines:[]}]}}};
+    const game={id:1,strategies:['legacy-medium','advance-only','advance-threshold'],hazardDiagnostics:{drawCount:0,drawsByPlayer:{},drawsByEffect:{},events:[]},eventLog:[{action:'move',turn:1,outcome:{playerId:'p1',stationId:'blackwells',lineId:'green',steps:1}},{action:'resolve-hazard'}],
      initialPublicState:{blockers:['st_antonys'],souvenirAllocationReplay:{method:'seeded shuffle',seed:123,matchId:'123-012'},hazardDeckOrder:['hazard-1'],hazardCardCounts:{summer_eights:4,oxford_graduate:5,work_handed_in:8,other_hazards:53},randomStreamsAtStart:{benchmark:{state:1}}},
      decisionTiming:[{strategy:'advance-only',decisionType:'move',elapsedMs:2}],moveDecisionContexts:[context],routeCommitment:{'p1|advance-only':{assessments:[{turn:1,routeAdvance:true,committedOrder:['blackwells'],optimalOrder:['blackwells'],committedCost:3,optimalCost:3}],reassessments:1,routeAdvances:1},'p2|advance-threshold':{assessments:[{turn:1,routeAdvance:false,committedOrder:['carfax'],optimalOrder:['carfax'],committedCost:4,optimalCost:4}],reassessments:1,routeAdvances:0}}};
     const report=t.auditTelemetry([game],game.strategies);
@@ -1516,6 +1516,7 @@
    const baseline=api.gameSimulation.runGame(sourceSnapshot,{policies:{p1:'advance-only',p2:'fresher',p3:'don'},maxTurns:35,maxTransitions:5000});
    assert(JSON.stringify(baseline.trace)===JSON.stringify(result.eventLog),'Adding strategic diagnostics changed the underlying game decisions or event trace.');
    assert(result.moveDecisionContexts.length>0,'No movement decision contexts were exported.');
+   assert(result.hazardDiagnostics&&result.hazardDiagnostics.drawCount===result.eventLog.filter(e=>e.action==='choose-interchange'&&e.outcome?.hazardDrawn).length,'Per-game Hazard draw and consequence summaries do not reconcile.');
    assert(['advance-only','fresher','don'].every(strategy=>result.moveDecisionContexts.some(context=>context.strategy===strategy)),'Strategic contexts were not captured for every selected strategy.');
    const context=result.moveDecisionContexts.find(context=>context.strategy==='advance-only'),active=context.state.players[context.state.currentIdx];
    assert(context.strategy==='advance-only'&&active.id===context.playerId&&context.chosen&&context.moves.some(m=>m.stationId===context.chosen.stationId&&m.steps===context.chosen.steps),'Captured decision context is incomplete or its chosen move is not legal.');
@@ -1524,6 +1525,58 @@
    assert(!Object.prototype.hasOwnProperty.call(context.strategicAssessment.publicHazards,'deckOrder'),'Per-decision diagnostics leaked the future Hazard draw order.');
    const audit=t.auditTelemetry([result],['advance-only','fresher','don']);
    assert(audit.passed,'Captured decision contexts failed telemetry audit: '+JSON.stringify(audit.issues));
+  });
+  test('Hazard history remains public while future draw order stays hidden and reshuffle resets only cycle counts',()=>{
+   const interchange=api.getBoard().stations.find(s=>s.lines.length>1),lines=interchange.lines;
+   configure({phase:'SELECT_INTERCHANGE',players:[{id:'p1',type:'easy',stationId:interchange.id,currentLine:lines[0],previousLine:lines[0],souvenirs:[]}],
+    hazardDeck:[],hazardDiscard:[{id:'known-a',effect:'MISS_TURN'},{id:'known-b',effect:'EXTRA_TURN'}]});
+   const snap=api.engineState.capture(),result=api.turnSimulation.chooseInterchangeLine(snap,lines[1]);
+   const fields=result.snapshot.fields,view=api.gameSimulation.observation(result.snapshot,'p1');
+   assert(fields.publicHazardHistory.length===1&&fields.publicHazardCycleDraws.length===1,'The reshuffled draw was not recorded in public history and the current cycle.');
+   assert(fields.publicHazardHistory[0].cardId===fields.hazardDiscard[0].id,'Public draw history does not identify the revealed card.');
+   assert(view.fields.hazardDeck.length===0&&view.fields.publicHazardDeckCount===1,'The future deck order was not redacted or its count is wrong.');
+   assert(view.fields.publicHazardHistory.length===1&&view.fields.publicHazardCycleDraws.length===1,'Public card history was hidden from the policy observation.');
+   const move={stationId:interchange.id,lineId:lines[1],steps:0,path:[interchange.id],reopenedBlockers:[]};
+   const context=frame.contentWindow.OxfordTournamentBenchmark.compactMoveDecisionContext({playerId:'p1',strategy:'fresher',turn:1,view,options:{moves:[move]},chosen:move},{'known-a':1,'known-b':1});
+   const remaining=Object.values(context.strategicAssessment.publicHazards.cardCounts).reduce((sum,row)=>sum+row.remainingCount,0);
+   assert(remaining===1&&context.strategicAssessment.publicHazards.deckRemaining===1,'Current-shuffle card counts did not reset correctly after reshuffling.');
+   assert(Math.abs(context.strategicAssessment.publicHazards.cardProbabilities.reduce((sum,row)=>sum+row.probabilityOnNextDraw,0)-1)<1e-9,'Post-reshuffle conditional card probabilities do not sum to one.');
+  });
+  test('Hazard event telemetry records player-relative before and after consequences',()=>{
+   const interchange=api.getBoard().stations.find(s=>s.lines.length>1),lines=interchange.lines;
+   configure({phase:'SELECT_INTERCHANGE',seed:44221,players:[{id:'p1',type:'easy',stationId:interchange.id,currentLine:lines[0],previousLine:lines[0],souvenirs:[{stationId:'blackwells',visited:false}]},
+    {id:'p2',type:'easy',stationId:'carfax',currentLine:'red',souvenirs:[{stationId:'westgate',visited:false}]},{id:'p3',type:'easy',stationId:'st_hughs',currentLine:'black',souvenirs:[{stationId:'bodleian',visited:false}]}],
+    hazardDeck:[{id:'freshers-test',title:'Freshers Flu',effect:'GOTO_JERICHO_SKIP'}],hazardDiscard:[]});
+   const result=api.gameSimulation.runTurn(api.engineState.capture(),{policy:(type,view,opts)=>type==='interchange'?opts.lines.find(line=>line!==view.fields.players[view.fields.currentIdx].currentLine):undefined});
+   const draw=result.trace.find(e=>e.action==='choose-interchange'&&e.outcome?.hazardDrawn),effect=result.trace.find(e=>e.action==='resolve-hazard');
+   assert(draw&&draw.outcome.card.id==='freshers-test','The test did not produce the intended Hazard draw.');
+   assert(effect?.hazardContext?.effect==='GOTO_JERICHO_SKIP'&&effect.hazardBoardDelta,'The Hazard effect is missing its consequence snapshot.');
+   const player=effect.hazardBoardDelta.players.find(x=>x.playerId==='p1');
+   assert(player?.before.stationId===interchange.id&&player.after.stationId==='jericho_health','The relocation consequence was not measured from the drawer’s perspective.');
+   assert(result.status==='turn-complete'&&result.snapshot.fields.players[0].skipNextTurn===true,'The existing missed-next-turn effect did not complete normally.');
+   assert(result.snapshot.fields.publicTurnCounts.p1===1,'Completed-turn counters did not record the Hazard drawer’s turn.');
+  });
+  test('Problem Sheet consequence telemetry identifies an opponent-directed six-dependent trap',()=>{
+   const interchange=api.getBoard().stations.find(s=>s.lines.length>1),lines=interchange.lines;
+   const target='st_hughs',trappingBlockers=['st_marg_w','st_marg_e'];
+   assert(frame.contentWindow.OxfordBoardData.blockerEntrapmentStatus(target,'black',new Set(trappingBlockers)).status==='six-dependent','The fixture does not create a six-dependent destination.');
+   configure({phase:'SELECT_INTERCHANGE',seed:44222,blockers:trappingBlockers,players:[
+    {id:'p1',type:'easy',stationId:interchange.id,currentLine:lines[0],previousLine:lines[0],souvenirs:[{stationId:'blackwells',visited:false}]},
+    {id:'p2',type:'easy',stationId:'carfax',currentLine:'red',souvenirs:[{stationId:'westgate',visited:false}]},
+    {id:'p3',type:'easy',stationId:'parks_rd_s',currentLine:'green',souvenirs:[{stationId:'bodleian',visited:false}]}],
+    hazardDeck:[{id:'problem-sheet-test',title:'Problem Sheet',effect:'DIRECT_ANYWHERE'}],hazardDiscard:[]});
+   const result=api.gameSimulation.runTurn(api.engineState.capture(),{policy:(type,view,opts)=>{
+    if(type==='interchange')return opts.lines.find(line=>line!==view.fields.players[view.fields.currentIdx].currentLine);
+    if(type==='direct-friend')return 'p2';
+    if(type==='direct-destination')return target;
+    return undefined;
+   }});
+   const effect=result.trace.find(e=>e.action==='resolve-hazard'),diagnostic=effect?.hazardContext;
+   const sequence=result.trace.find(e=>e.action==='direct-destination'&&e.hazardBoardDelta);
+   const player=sequence?.hazardBoardDelta.players.find(x=>x.playerId==='p1');
+   assert(diagnostic?.effect==='DIRECT_ANYWHERE'&&sequence,'Problem Sheet choice and consequence were not linked to the drawn card.');
+   assert(player?.after.stationId===target,'The selected opponent did not direct the drawer to the intended destination.');
+   assert(player.before.entrapment!=='six-dependent'&&player.after.entrapment==='six-dependent','The diagnostic did not detect the newly created six-dependent position.');
   });
   test('Public Hazard diagnostics count Summer Eights and Oxford Graduate without exposing draw order',()=>{
    const t=frame.contentWindow.OxfordTournamentBenchmark;
@@ -1537,6 +1590,8 @@
    const hazards=context.strategicAssessment.publicHazards;
    assert(hazards.deckRemaining===68&&hazards.cardCounts.summer_eights.remainingCount===3&&hazards.cardCounts.oxford_graduate.remainingCount===4,'Public Hazard counts did not account for cards already discarded.');
    assert(hazards.discard.some(card=>card.id==='summer_eights')&&hazards.discard.some(card=>card.id==='oxford_graduate'),'Public Hazard discard history omitted the two cards.');
+   assert(Math.abs(hazards.cardProbabilities.reduce((sum,row)=>sum+row.probabilityOnNextDraw,0)-1)<1e-9,'Conditional card probabilities do not sum to one.');
+   assert(hazards.currentShuffleDrawCount===2,'Current-shuffle draw count did not include the public discard cards.');
    assert(!Object.prototype.hasOwnProperty.call(hazards,'deckOrder'),'Future Hazard draw order was included in a decision context.');
   });
   test('Advance-only policy preserves the remaining committed route after collecting its target',()=>{
