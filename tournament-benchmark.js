@@ -322,7 +322,7 @@
   }
   games.sort((a,b)=>a.id-b.id);
   const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
-  const report={schema:'oxford-ai-tournament-v14',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 43.0 — Milestone 3.6.3 Hazard Exposure Model Corrections',
+  const report={schema:'oxford-ai-tournament-v14',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 43.1 — Milestone 3.6.3.1 Problem Sheet Privacy Correction',
    randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
    method:'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
    initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},

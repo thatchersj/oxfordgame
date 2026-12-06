@@ -1605,9 +1605,10 @@
    const result=api.gameSimulation.runTurn(snap,{policy:(type)=>type==='direct-destination'?'longbridges':undefined});
    const event=result.trace.find(row=>row.action==='direct-destination'),analysis=event?.hazardChoiceAnalysis;
    assert(analysis&&analysis.chooserId==='p2'&&analysis.targetPlayerId==='p1','Problem Sheet analysis did not identify drawer and directing player.');
-   const endpoint=analysis.candidates.find(row=>row.stationId==='longbridges');
+   const endpoint=analysis.candidates.find(row=>row.destinationName==='Longbridges');
    assert(endpoint?.entrapment==='six-dependent','Problem Sheet candidate analysis missed the blocked Longbridges exit.');
-   assert(analysis.selectedDestinationId==='longbridges'&&analysis.selectedWorstCaseRank>=1,'Selected Problem Sheet destination was not ranked against the alternatives.');
+   assert(analysis.selectedDestinationName==='Longbridges'&&analysis.selectedDestinationIndex>=0&&analysis.selectedWorstCaseRank>=1,'Selected Problem Sheet destination was not ranked against the alternatives.');
+   assert(analysis.candidates.every(row=>!Object.prototype.hasOwnProperty.call(row,'stationId')),'Problem Sheet candidate export must use public indices/names, not station IDs.');
    assert(!JSON.stringify(analysis).includes('somerville')&&!JSON.stringify(analysis).includes('westgate'),'Problem Sheet analysis leaked hidden Souvenir destination IDs.');
   });
   test('Hazard diagnostics separate missed-turn tempo from spatial route cost',()=>{

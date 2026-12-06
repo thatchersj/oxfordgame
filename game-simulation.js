@@ -189,18 +189,21 @@
         const line=station.lines.size>1?null:[...station.lines][0]||null;
         let remaining=goals.filter(id=>id!==station.id);
         if(!remaining.length&&station.id!=='sheldonian')remaining=['sheldonian'];
-        const view={fields:{blockers,players:fields.players,currentIdx:fields.currentIdx}};
+        // Route-cost evaluation needs only public blockers. Do not pass player
+        // objects (which contain hidden Souvenir station IDs) into diagnostics.
+        const view={fields:{blockers}};
         const plan=planner?.routePlanFrom?planner.routePlanFrom(view,station.id,remaining,line):null;
         const entrapment=station.lines.size>1?'at-interchange':line?B.blockerEntrapmentStatus(station.id,line,blockers).status:'unknown';
-        return {stationId:station.id,remainingTourCost:Number.isFinite(plan?.cost)?plan.cost:null,entrapment};
+        return {stationId:station.id,destinationName:station.name,remainingTourCost:Number.isFinite(plan?.cost)?plan.cost:null,entrapment};
       });
       const riskRank=status=>status==='six-dependent'?2:status==='partially-constrained'?1:0;
       const ranked=candidates.filter(row=>Number.isFinite(row.remainingTourCost)).sort((a,b)=>riskRank(b.entrapment)-riskRank(a.entrapment)||b.remainingTourCost-a.remainingTourCost||a.stationId.localeCompare(b.stationId));
       const selected=candidates.find(row=>row.stationId===selectedDestinationId),selectedRank=selected&&Number.isFinite(selected.remainingTourCost)?ranked.findIndex(row=>row.stationId===selectedDestinationId)+1:null;
-      return {chooserId,targetPlayerId,candidateCount:candidates.length,selectedDestinationId,selectedRemainingTourCost:selected?.remainingTourCost??null,
-        selectedEntrapment:selected?.entrapment??null,selectedWorstCaseRank:selectedRank,worstCaseDestination:ranked[0]||null,bestCaseDestination:ranked.length?ranked[ranked.length-1]:null,
-        candidates,rankingDefinition:'Six-dependent destinations rank as most harmful, then partially constrained destinations, then free or single-exit destinations; remaining-tour cost breaks ties within each category.',
-        method:'All board stations are legal Problem Sheet destinations under the current transition rules. Costs are evaluated after removing any blocker at the candidate destination and after collecting a Souvenir if the destination is one of the drawer’s own remaining objectives. Opponent Souvenir station IDs are not exported.'};
+      const publicCandidate=row=>row?{destinationIndex:B.STATIONS.findIndex(station=>station.id===row.stationId),destinationName:row.destinationName,remainingTourCost:row.remainingTourCost,entrapment:row.entrapment}:null;
+      return {chooserId,targetPlayerId,candidateCount:candidates.length,selectedDestinationIndex:selected?B.STATIONS.findIndex(station=>station.id===selectedDestinationId):-1,selectedDestinationName:selected?.destinationName??null,selectedRemainingTourCost:selected?.remainingTourCost??null,
+        selectedEntrapment:selected?.entrapment??null,selectedWorstCaseRank:selectedRank,worstCaseDestination:publicCandidate(ranked[0]),bestCaseDestination:publicCandidate(ranked[ranked.length-1]),
+        candidates:candidates.map(publicCandidate),rankingDefinition:'Six-dependent destinations rank as most harmful, then partially constrained destinations, then free or single-exit destinations; remaining-tour cost breaks ties within each category.',
+        method:'All board stations are legal Problem Sheet destinations under the current transition rules. Candidates are exported as public board indices and names, never station IDs. Costs are evaluated using only the drawer’s own remaining objectives and public blocker state; opponent Souvenir data is excluded from the calculation and export.'};
     };
     const record=(name,result)=>{
       const before=current, outcome=copy(result.outcome); current=result.snapshot;
