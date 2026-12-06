@@ -19,7 +19,7 @@
 <div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 1,716 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Completed games are checkpointed in this browser so an interrupted tournament can be resumed.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.5.14"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.5.14"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.6.0"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.6.0"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -1418,16 +1418,16 @@
   });
   test('Tournament telemetry audit verifies event, setup, timing, route and counterfactual decision records',()=>{
     const t=frame.contentWindow.OxfordTournamentBenchmark;
-    const context={playerId:'p1',strategy:'advance-only',turn:1,state:{currentIdx:0,dieRoll:2,blockers:[],players:[{id:'p1',stationId:'sheldonian',currentLine:'green',recentStations:[],souvenirs:[{stationId:'blackwells',visited:false}]},{id:'p2',stationId:'carfax',currentLine:'red',recentStations:[],souvenirs:[{visited:false}]}]},moves:[{stationId:'blackwells',lineId:'green',steps:1,path:['sheldonian','blackwells'],reopenedBlockers:[]}],chosen:{stationId:'blackwells',lineId:'green',steps:1,path:['sheldonian','blackwells'],reopenedBlockers:[]}};
+    const context={playerId:'p1',strategy:'advance-only',turn:1,state:{currentIdx:0,dieRoll:2,blockers:[],players:[{id:'p1',stationId:'sheldonian',currentLine:'green',recentStations:[],souvenirs:[{stationId:'blackwells',visited:false}]},{id:'p2',stationId:'carfax',currentLine:'red',recentStations:[],souvenirs:[{visited:false}]}]},moves:[{stationId:'blackwells',lineId:'green',steps:1,path:['sheldonian','blackwells'],reopenedBlockers:[]}],chosen:{stationId:'blackwells',lineId:'green',steps:1,path:['sheldonian','blackwells'],reopenedBlockers:[]},strategicAssessment:{remainingObjectives:['blackwells'],objectiveAssessments:[{stationId:'blackwells',clearDistance:2,blockerAwareDistance:2,blockerDetour:0,objectiveBlocked:false,opponentDistances:[{playerId:'p2',stationId:'carfax',distanceToObjective:3}]}],baselineRoute:{cost:4,order:['blackwells']},candidateRouteCosts:[{stationId:'blackwells',lineId:'green',steps:1,collectsObjective:true,routeCost:2,routeOrder:[]}],publicHazards:{deckRemaining:69,discard:[{id:'work_handed_in',effect:'EXTRA_TURN'}],cardCounts:{summer_eights:{initialCount:4,discardedCount:0,remainingCount:4},oxford_graduate:{initialCount:5,discardedCount:0,remainingCount:5},work_handed_in:{initialCount:8,discardedCount:1,remainingCount:7},other_hazards:{initialCount:53,discardedCount:0,remainingCount:53}}}}};
     const game={id:1,strategies:['legacy-medium','advance-only','advance-threshold'],eventLog:[{action:'move',turn:1,outcome:{playerId:'p1',stationId:'blackwells',lineId:'green',steps:1}},{action:'resolve-hazard'}],
-     initialPublicState:{blockers:['st_antonys'],souvenirAllocationReplay:{method:'seeded shuffle',seed:123,matchId:'123-012'},hazardDeckOrder:['hazard-1'],randomStreamsAtStart:{benchmark:{state:1}}},
+     initialPublicState:{blockers:['st_antonys'],souvenirAllocationReplay:{method:'seeded shuffle',seed:123,matchId:'123-012'},hazardDeckOrder:['hazard-1'],hazardCardCounts:{summer_eights:4,oxford_graduate:5,work_handed_in:8,other_hazards:53},randomStreamsAtStart:{benchmark:{state:1}}},
      decisionTiming:[{strategy:'advance-only',decisionType:'move',elapsedMs:2}],moveDecisionContexts:[context],routeCommitment:{'p1|advance-only':{assessments:[{turn:1,routeAdvance:true,committedOrder:['blackwells'],optimalOrder:['blackwells'],committedCost:3,optimalCost:3}],reassessments:1,routeAdvances:1},'p2|advance-threshold':{assessments:[{turn:1,routeAdvance:false,committedOrder:['carfax'],optimalOrder:['carfax'],committedCost:4,optimalCost:4}],reassessments:1,routeAdvances:0}}};
     const report=t.auditTelemetry([game],game.strategies);
     assert(report.passed,'Complete telemetry fixture failed audit: '+JSON.stringify(report.issues));
     assert(report.eventCounts.move===1&&report.eventCounts['resolve-hazard']===1,'Event action counts were not extracted.');
     assert(report.routeAssessmentCounts['advance-only']===1,'Route assessments were not counted.');
     assert(report.moveContextCounts['advance-only']===1&&report.checks.moveDecisionContextsReconcile,'Counterfactual move context was not audited.');
-    assert(report.checks.initialConditionsReproducible&&report.checks.decisionTimingsPresent&&report.checks.routeAssessmentTurnsPresent&&report.checks.assessmentCountersReconcile&&report.checks.routeAdvancementCountersReconcile,'Required telemetry audit checks were not reported.');
+    assert(report.checks.initialConditionsReproducible&&report.checks.decisionTimingsPresent&&report.checks.routeAssessmentTurnsPresent&&report.checks.assessmentCountersReconcile&&report.checks.routeAdvancementCountersReconcile&&report.checks.strategicAssessmentPresent&&report.checks.publicHazardCountsReconcile,'Required telemetry audit checks were not reported.');
    });
    test('Telemetry audit rejects missing turns and unreconciled route counters',()=>{
     const t=frame.contentWindow.OxfordTournamentBenchmark;
@@ -1462,7 +1462,7 @@
    let rejected=false;try{t.buildSchedule([7],chosen.slice(0,2));}catch(e){rejected=/at least three/.test(e.message);}
    assert(rejected,'Tournament accepted fewer than three strategies.');
   });
-  test('Advancing-route tournament captures exact redacted movement decision contexts',()=>{
+  test('Strategic tournament captures redacted movement, objective and public Hazard decision contexts',()=>{
    const t=frame.contentWindow.OxfordTournamentBenchmark;
    const hazardDeck=board.hazardCards.flatMap(card=>Array.from({length:card.count},(_,i)=>({id:`context-${card.id}-${i}`,title:card.id,desc:'',effect:card.effect})));
    configure({seed:35701,hazardDeck,players:[
@@ -1470,13 +1470,33 @@
     {id:'p2',name:'Fresher',type:'easy',stationId:'carfax',currentLine:'green',souvenirs:[{stationId:'westgate',visited:false},{stationId:'rad_cam',visited:false}],recentStations:['carfax'],skipNextTurn:false,extraTurn:false},
     {id:'p3',name:'Don',type:'easy',stationId:'st_hughs',currentLine:'black',souvenirs:[{stationId:'parks_rd_s',visited:false},{stationId:'uni_church',visited:false}],recentStations:['st_hughs'],skipNextTurn:false,extraTurn:false}
    ]});
-   const result=t.runOne(api.engineState.capture(),['advance-only','fresher','don'],{maxTurns:35,maxTransitions:5000,setupSeed:35701,matchId:'35701-001'});
-   assert(result.moveDecisionContexts.length>0,'Advancing policy did not export any movement decision contexts.');
-   const context=result.moveDecisionContexts[0],active=context.state.players[context.state.currentIdx];
+   const sourceSnapshot=api.engineState.capture();
+   const result=t.runOne(sourceSnapshot,['advance-only','fresher','don'],{maxTurns:35,maxTransitions:5000,setupSeed:35701,matchId:'35701-001'});
+   const baseline=api.gameSimulation.runGame(sourceSnapshot,{policies:{p1:'advance-only',p2:'fresher',p3:'don'},maxTurns:35,maxTransitions:5000});
+   assert(JSON.stringify(baseline.trace)===JSON.stringify(result.eventLog),'Adding strategic diagnostics changed the underlying game decisions or event trace.');
+   assert(result.moveDecisionContexts.length>0,'No movement decision contexts were exported.');
+   assert(['advance-only','fresher','don'].every(strategy=>result.moveDecisionContexts.some(context=>context.strategy===strategy)),'Strategic contexts were not captured for every selected strategy.');
+   const context=result.moveDecisionContexts.find(context=>context.strategy==='advance-only'),active=context.state.players[context.state.currentIdx];
    assert(context.strategy==='advance-only'&&active.id===context.playerId&&context.chosen&&context.moves.some(m=>m.stationId===context.chosen.stationId&&m.steps===context.chosen.steps),'Captured decision context is incomplete or its chosen move is not legal.');
    assert(context.state.players.filter((p,i)=>i!==context.state.currentIdx).every(p=>p.souvenirs.every(item=>!Object.prototype.hasOwnProperty.call(item,'stationId'))),'Captured context leaked an opponent Souvenir destination.');
+   assert(context.strategicAssessment.objectiveAssessments.length===2&&Object.entries(context.strategicAssessment.publicHazards.cardCounts).some(([id,row])=>id.includes('summer_eights')&&row.remainingCount>=0),'Strategic objective or public Hazard diagnostics are missing.');
+   assert(!Object.prototype.hasOwnProperty.call(context.strategicAssessment.publicHazards,'deckOrder'),'Per-decision diagnostics leaked the future Hazard draw order.');
    const audit=t.auditTelemetry([result],['advance-only','fresher','don']);
    assert(audit.passed,'Captured decision contexts failed telemetry audit: '+JSON.stringify(audit.issues));
+  });
+  test('Public Hazard diagnostics count Summer Eights and Oxford Graduate without exposing draw order',()=>{
+   const t=frame.contentWindow.OxfordTournamentBenchmark;
+   const initialDeck=board.hazardCards.flatMap(card=>Array.from({length:card.count},()=>({id:card.id,title:card.id,desc:'',effect:card.effect})));
+   const initialCounts=initialDeck.reduce((counts,card)=>{counts[card.id]=(counts[card.id]||0)+1;return counts;},{});
+   const summer=initialDeck.splice(initialDeck.findIndex(card=>card.id==='summer_eights'),1)[0];
+   const graduate=initialDeck.splice(initialDeck.findIndex(card=>card.id==='oxford_graduate'),1)[0];
+   configure({players:[{id:'p1',type:'easy',stationId:'sheldonian',currentLine:'green',souvenirs:[{stationId:'longbridges',visited:false}]},{id:'p2',type:'easy',stationId:'carfax',currentLine:'red',souvenirs:[{stationId:'boathouse_island',visited:false}]},{id:'p3',type:'easy',stationId:'st_hughs',currentLine:'black',souvenirs:[{stationId:'blackwells',visited:false}]}],hazardDeck:initialDeck,hazardDiscard:[summer,graduate]});
+   const view=api.gameSimulation.observation(api.engineState.capture(),'p1'),move={stationId:'blackwells',lineId:'green',steps:1,path:['sheldonian','blackwells'],reopenedBlockers:[]};
+   const context=t.compactMoveDecisionContext({playerId:'p1',strategy:'fresher',turn:1,view,options:{moves:[move]},chosen:move},initialCounts);
+   const hazards=context.strategicAssessment.publicHazards;
+   assert(hazards.deckRemaining===68&&hazards.cardCounts.summer_eights.remainingCount===3&&hazards.cardCounts.oxford_graduate.remainingCount===4,'Public Hazard counts did not account for cards already discarded.');
+   assert(hazards.discard.some(card=>card.id==='summer_eights')&&hazards.discard.some(card=>card.id==='oxford_graduate'),'Public Hazard discard history omitted the two cards.');
+   assert(!Object.prototype.hasOwnProperty.call(hazards,'deckOrder'),'Future Hazard draw order was included in a decision context.');
   });
   test('Advance-only policy preserves the remaining committed route after collecting its target',()=>{
    const policy=api.aiPolicies.createAdvancingRoutePolicy('advance-only'),view=api.gameSimulation.observation(api.engineState.capture(),'a');
