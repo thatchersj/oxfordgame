@@ -148,7 +148,7 @@
   return false;
  }
  function createCommittedRoutePolicy(options={}){
-  const threshold=Number.isFinite(options.switchThreshold)?Math.max(0,options.switchThreshold):0.15;
+  const threshold=Number.isFinite(options.switchThreshold)?Math.max(0,options.switchThreshold):0.05;
   const memory={target:null,order:[],lastStation:null,lastBlockerSignature:'',lastRouteCost:null,
    routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,blockerReassessments:0,positionReplans:0,
    targetHistory:[],switchReasons:[],assessments:[]};
@@ -223,7 +223,7 @@
    // planner remains the evaluator for legal destination options.
    return choose('route-planner',type,view,opts);
   };
-  Object.defineProperties(policy,{policyName:{value:'committed-route-planner'},policyVersion:{value:'3.5.13'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold}});
+  Object.defineProperties(policy,{policyName:{value:'committed-route-planner'},policyVersion:{value:'3.5.14'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold}});
   return policy;
  }
 
@@ -340,7 +340,7 @@
    }
    return choose('route-planner',type,view,opts);
   };
-  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:'3.5.13'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold},replanEveryAssessment:{value:replanEveryAssessment}});
+  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:'3.5.14'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold},replanEveryAssessment:{value:replanEveryAssessment}});
   return policy;
  }
 
