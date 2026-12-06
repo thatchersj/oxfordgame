@@ -771,7 +771,7 @@
   <script src="game-simulation.js?v=3.6.0"></script>
   <script src="tournament-benchmark.js?v=3.6.0"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 40.1 — Milestone 3.6.0.1 Friendly AI Teleport Turn-State Fix";
+    const GAME_BUILD_VERSION = "Engine Audit 41.0 — Milestone 3.6.1 Disruption-Aware Objective Selection";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -797,7 +797,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m3-6-0-1';
+            const CACHE = 'oxford-game-m3-6-1';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -3433,7 +3433,7 @@
         moveSimulation: Object.freeze({
           simulateMove: (snapshot, move) => window.OxfordMoveSimulation.simulateMove(snapshot, move)
         }),
-        aiPolicies: Object.freeze({ createPolicy: name => window.OxfordAIPolicies.createPolicy(name), createCommittedRoutePolicy: options => window.OxfordAIPolicies.createCommittedRoutePolicy(options), createAdvancingRoutePolicy: (mode, options) => window.OxfordAIPolicies.createAdvancingRoutePolicy(mode, options), createPolicies: () => window.OxfordAIPolicies.createPolicies(), planRoute: (...args) => window.OxfordAIPolicies.planRoute(...args), routePlannerMove: (...args) => window.OxfordAIPolicies.routePlannerMove(...args), routePlanFrom: (...args) => window.OxfordAIPolicies.routePlanFrom(...args), routeCostFrom: (...args) => window.OxfordAIPolicies.routeCostFrom(...args) }),
+        aiPolicies: Object.freeze({ createPolicy: name => window.OxfordAIPolicies.createPolicy(name), createCommittedRoutePolicy: options => window.OxfordAIPolicies.createCommittedRoutePolicy(options), createDisruptionAwareRoutePolicy: options => window.OxfordAIPolicies.createDisruptionAwareRoutePolicy(options), createAdvancingRoutePolicy: (mode, options) => window.OxfordAIPolicies.createAdvancingRoutePolicy(mode, options), createPolicies: () => window.OxfordAIPolicies.createPolicies(), planRoute: (...args) => window.OxfordAIPolicies.planRoute(...args), routePlannerMove: (...args) => window.OxfordAIPolicies.routePlannerMove(...args), routePlanFrom: (...args) => window.OxfordAIPolicies.routePlanFrom(...args), routeCostFrom: (...args) => window.OxfordAIPolicies.routeCostFrom(...args), objectiveExposure: (...args) => window.OxfordAIPolicies.objectiveExposure(...args), disruptionRoutePlanFrom: (...args) => window.OxfordAIPolicies.disruptionRoutePlanFrom(...args) }),
         legacyAI: Object.freeze({ createPolicy: name => window.OxfordLegacyAIAdapters.createPolicy(name), createPolicies: () => window.OxfordLegacyAIAdapters.createPolicies(), selectBlockerSource: (...args) => window.OxfordLegacyAIAdapters.selectBlockerSource(...args) }),
         gameSimulation: Object.freeze({
           observation: snapshot => window.OxfordGameSimulation.observation(snapshot),

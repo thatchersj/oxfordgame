@@ -42,6 +42,38 @@
   };
   return planRoute(from,goals,dist);
  }
+
+ const exposureCache=new WeakMap();
+ // Public opponent-proximity proxy for disruption exposure. It deliberately
+ // does not infer hidden opponent objectives or predict future actions. An
+ // objective is treated as exposed when an opponent is within four network
+ // steps; the penalty is a small, explicit route-cost adjustment.
+ function objectiveExposure(view,stationId,observerId,weight=0.15){
+  let cache=exposureCache.get(view);if(!cache){cache=new Map();exposureCache.set(view,cache);}
+  const cacheKey=observerId+'|'+stationId+'|'+weight;if(cache.has(cacheKey))return cache.get(cacheKey);
+  const f=view.fields,blockers=f.blockers||[];
+  const opponents=f.players.filter(x=>x.id!==observerId).map(x=>({playerId:x.id,stationId:x.stationId,
+   distance:B.blockerAwareDist(x.stationId,stationId,x.currentLine||null,blockers)}));
+  const nearestDistance=opponents.length?Math.min(...opponents.map(x=>x.distance)):Infinity;
+  const exposure=Math.max(0,4-nearestDistance);
+  const result={opponentDistances:opponents,nearestOpponentDistance:Number.isFinite(nearestDistance)?nearestDistance:null,
+   exposure,penaltyPerStep:exposure*weight,penalty:exposure*weight};cache.set(cacheKey,result);return result;
+ }
+ function disruptionRoutePlanFrom(view,from,goals,startLine=null,weight=0.15){
+  const blockers=view.fields.blockers||[],cache=new Map();
+  const dist=(a,b)=>{
+   const key=a+'|'+b+'|'+(a===from?(startLine||''):'');
+   if(!cache.has(key)){
+    const base=B.blockerAwareDist(a,b,a===from?startLine:null,blockers);
+    const pressure=(goals||[]).includes(b)?objectiveExposure(view,b,view.fields.players[view.fields.currentIdx].id,weight).exposure:0;
+    const risk=pressure*Math.min(base,8)*weight;
+    cache.set(key,base+risk);
+   }
+   return cache.get(key);
+  };
+  return planRoute(from,goals,dist);
+ }
+
  function routeCostFrom(view,stationId,goals,startLine=null){
   const collected=(goals||[]).includes(stationId);
   const left=(goals||[]).filter(id=>id!==stationId);
@@ -149,13 +181,23 @@
  }
  function createCommittedRoutePolicy(options={}){
   const threshold=Number.isFinite(options.switchThreshold)?Math.max(0,options.switchThreshold):0.05;
+  const disruptionWeight=Number.isFinite(options.disruptionWeight)?Math.max(0,options.disruptionWeight):0;
+  const policyName=options.policyName||(disruptionWeight>0?'disruption-aware':'committed-route-planner');
+  const planFrom=(view,from,goals,line)=>disruptionWeight>0?disruptionRoutePlanFrom(view,from,goals,line,disruptionWeight):routePlanFrom(view,from,goals,line);
+  const exposureCostForOrder=(view,from,order,startLine)=>{
+   if(disruptionWeight<=0)return 0;const blockers=view.fields.blockers||[],observerId=view.fields.players[view.fields.currentIdx].id;let at=from,line=startLine,total=0;
+   for(const id of order){const leg=B.blockerAwareDist(at,id,line,blockers),pressure=objectiveExposure(view,id,observerId,disruptionWeight).exposure;total+=pressure*Math.min(leg,8)*disruptionWeight;at=id;line=null;}
+   return total;
+  };
   const memory={target:null,order:[],lastStation:null,lastBlockerSignature:'',lastRouteCost:null,
-   routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,blockerReassessments:0,positionReplans:0,
+   routeChanges:0,materialSwitches:0,forcedReplans:0,reassessments:0,blockerReassessments:0,positionReplans:0,routeAdvances:0,
    targetHistory:[],switchReasons:[],assessments:[]};
   const routeCostForOrder=(view,from,order,startLine)=>{
    const blockers=view.fields.blockers||[];let at=from,line=startLine,cost=0;
    for(const target of order.concat(['sheldonian'])){
-    cost+=B.blockerAwareDist(at,target,line,blockers);at=target;line=null;
+    cost+=B.blockerAwareDist(at,target,line,blockers);
+    if(target!=='sheldonian'&&disruptionWeight>0){const leg=B.blockerAwareDist(at,target,line,blockers),pressure=objectiveExposure(view,target,view.fields.players[view.fields.currentIdx].id,disruptionWeight).exposure;cost+=pressure*Math.min(leg,8)*disruptionWeight;}
+    at=target;line=null;
    }
    return cost;
   };
@@ -165,7 +207,7 @@
    const planningGoals=reachableGoals.length?reachableGoals:goals;
    const previousOrder=memory.order.filter(id=>planningGoals.includes(id));
    const stillValid=memory.target&&planningGoals.includes(memory.target)&&openPathReachable(p.stationId,memory.target,p.currentLine,blockers);
-   const optimal=routePlanFrom(view,p.stationId,planningGoals,p.currentLine);
+   const optimal=planFrom(view,p.stationId,planningGoals,p.currentLine);
    let order=previousOrder,reason=null,forced=false;
    if(!stillValid||!order.length){
     order=optimal.order.slice();reason=memory.target&&goals.includes(memory.target)?'target-unreachable':'target-collected-or-no-plan';forced=true;
@@ -194,8 +236,13 @@
    }
    const committedCostNow=routeCostForOrder(view,p.stationId,order,p.currentLine);
    const optimalCost=Number.isFinite(optimal.cost)?optimal.cost:routeCostForOrder(view,p.stationId,optimal.order,p.currentLine);
+   const routeAdvance=!!(memory.target&&!goals.includes(memory.target));
+   if(routeAdvance)memory.routeAdvances++;
    memory.assessments.push({playerId:p.id,turn:f.turn||null,position:p.stationId,line:p.currentLine||null,
     remainingObjectiveCount:goals.length,committedOrder:order.slice(),optimalOrder:(optimal.order||[]).slice(),
+    routeAdvance,
+    disruptionWeight,committedExposureCost:exposureCostForOrder(view,p.stationId,order,p.currentLine),optimalExposureCost:exposureCostForOrder(view,p.stationId,optimal.order||[],p.currentLine),
+    objectiveExposure:(goals||[]).map(id=>({stationId:id,...objectiveExposure(view,id,p.id,disruptionWeight)})),
     committedCost:committedCostNow,optimalCost,absoluteImprovement:committedCostNow-optimalCost,
     relativeImprovement:committedCostNow>0?(committedCostNow-optimalCost)/committedCostNow:0,
     targetValid:!!stillValid,blockerSignature,reason:reason||'retain-commitment',forced:!!forced,
@@ -223,8 +270,11 @@
    // planner remains the evaluator for legal destination options.
    return choose('route-planner',type,view,opts);
   };
-  Object.defineProperties(policy,{policyName:{value:'committed-route-planner'},policyVersion:{value:'3.5.14'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold}});
+  Object.defineProperties(policy,{policyName:{value:policyName},policyVersion:{value:disruptionWeight>0?'3.6.1':'3.5.14'},memory:{get:()=>JSON.parse(JSON.stringify(memory))},switchThreshold:{value:threshold},disruptionWeight:{value:disruptionWeight}});
   return policy;
+ }
+ function createDisruptionAwareRoutePolicy(options={}){
+  return createCommittedRoutePolicy({...options,disruptionWeight:Number.isFinite(options.disruptionWeight)?options.disruptionWeight:0.15,policyName:'disruption-aware'});
  }
 
 
@@ -351,5 +401,5 @@
   return policy;
  }
  const createPolicies=()=>({easy:createPolicy('fresher'),medium:createPolicy('commuter'),hard:createPolicy('don')});
- root.OxfordAIPolicies=Object.freeze({createPolicy,createCommittedRoutePolicy,createAdvancingRoutePolicy,createPolicies,scoreMove,planRoute,routePlannerMove,routePlanFrom,routeCostFrom});
+ root.OxfordAIPolicies=Object.freeze({createPolicy,createCommittedRoutePolicy,createDisruptionAwareRoutePolicy,createAdvancingRoutePolicy,createPolicies,scoreMove,planRoute,routePlannerMove,routePlanFrom,routeCostFrom,objectiveExposure,disruptionRoutePlanFrom});
 })(typeof window!=='undefined'?window:globalThis);
