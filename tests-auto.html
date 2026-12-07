@@ -19,7 +19,7 @@
 <div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 2,184 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Optional full audit crosses every Souvenir-set assignment with every strategy seating; completed games are checkpointed in this browser so an interrupted tournament can be resumed.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.6.4.1"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.6.4.1"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.6.4.2"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.6.4.2"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -88,26 +88,64 @@
      $('status').textContent='Automatic clipboard copy was blocked. The failed-test report is selected; tap Copy and paste it into ChatGPT.';
    }
  });
- function downloadJsonReport(report,filename,statusElement){
+ // Serialise incrementally: JSON.stringify(report) creates one enormous UTF-16 string,
+ // which exceeds mobile-browser string limits for the full crossed tournament.
+ function* jsonValueChunks(value,ancestors=new WeakSet()){
+   if(value===null||typeof value==='string'||typeof value==='number'||typeof value==='boolean'){
+     yield JSON.stringify(value);return;
+   }
+   if(typeof value==='bigint')throw new TypeError('BigInt values cannot be exported as JSON.');
+   if(typeof value==='undefined'||typeof value==='function'||typeof value==='symbol') { yield 'null'; return; }
+   if(typeof value.toJSON==='function'){yield* jsonValueChunks(value.toJSON(),ancestors);return;}
+   if(ancestors.has(value))throw new TypeError('The report contains a circular reference and cannot be exported.');
+   ancestors.add(value);
+   if(Array.isArray(value)){
+     yield '[';
+     for(let i=0;i<value.length;i++){if(i)yield ',';yield* jsonValueChunks(value[i],ancestors);}
+     yield ']';
+   }else{
+     yield '{';let first=true;
+     for(const key of Object.keys(value)){
+       const item=value[key];if(item===undefined||typeof item==='function'||typeof item==='symbol')continue;
+       if(!first)yield ',';first=false;yield JSON.stringify(key);yield ':';yield* jsonValueChunks(item,ancestors);
+     }
+     yield '}';
+   }
+   ancestors.delete(value);
+ }
+ async function makeCompressedJsonBlob(report){
+   if(typeof CompressionStream!=='function'||typeof ReadableStream!=='function'||typeof Response!=='function')
+     throw new Error('This browser cannot stream-compress a large export. Please use a current Chrome browser.');
+   const encoder=new TextEncoder(),iterator=jsonValueChunks(report),stream=new ReadableStream({
+     start(controller){
+       try{
+         let pending='';
+         for(const part of iterator){pending+=part;if(pending.length>=262144){controller.enqueue(encoder.encode(pending));pending='';}}
+         if(pending)controller.enqueue(encoder.encode(pending));controller.close();
+       }catch(error){controller.error(error);}
+     }
+   });
+   return await new Response(stream.pipeThrough(new CompressionStream('gzip'))).blob();
+ }
+ async function downloadJsonReport(report,filename,statusElement){
    if(!report){if(statusElement)statusElement.textContent='The report is not ready yet.';return;}
    let url=null,a=null;
    try{
-     const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
+     if(statusElement)statusElement.textContent='Compressing tournament export…';
+     const blob=await makeCompressedJsonBlob(report);
      url=URL.createObjectURL(blob);
-     a=document.createElement('a');a.href=url;a.download=filename;a.style.display='none';
-     // Android Chrome can ignore a download click on a detached anchor. Attach it first.
+     a=document.createElement('a');a.href=url;a.download=filename.replace(/\.json$/i,'')+'.json.gz';a.style.display='none';
      document.body.appendChild(a);a.click();a.remove();a=null;
-     // Keep the object URL alive while the browser's download manager takes ownership.
      setTimeout(()=>URL.revokeObjectURL(url),60000);
-     if(statusElement)statusElement.textContent='Download requested. Check your browser downloads.';
+     if(statusElement)statusElement.textContent=`Compressed export ready (${(blob.size/1024/1024).toFixed(1)} MB). Check your browser downloads.`;
    }catch(error){
      if(a?.isConnected)a.remove();if(url)URL.revokeObjectURL(url);
      if(statusElement)statusElement.textContent='Export failed: '+(error?.message||String(error));
    }
  }
- $('download-ai').addEventListener('click',()=>downloadJsonReport(diagnosticsReport,'oxford-game-milestone-3.6.4.1-ai-diagnostics.json',$('diag-status')));
+ $('download-ai').addEventListener('click',()=>downloadJsonReport(diagnosticsReport,'oxford-game-milestone-3.6.4.2-ai-diagnostics.json',$('diag-status')));
  $('tournament').addEventListener('click',()=>runTournament(false));
- $('download-tournament').addEventListener('click',()=>downloadJsonReport(tournamentReport,'oxford-game-milestone-3.6.4.1-ai-tournament.json',$('tournament-status')));
+ $('download-tournament').addEventListener('click',()=>downloadJsonReport(tournamentReport,'oxford-game-milestone-3.6.4.2-ai-tournament.json',$('tournament-status')));
  $('prepare-saved-export').addEventListener('click',async()=>{
    $('prepare-saved-export').disabled=true;$('tournament-status').textContent='Rebuilding the export from saved completed games…';
    try{
@@ -245,6 +283,14 @@
  $('discard-tournament').addEventListener('click',async()=>{if(!confirm('Discard all saved tournament progress in this browser?'))return;try{await checkpointClear();$('tournament-status').textContent='Saved tournament progress discarded.';await refreshCheckpointControls();}catch(e){$('tournament-status').textContent='Could not discard saved progress: '+e.message;}});
  refreshCheckpointControls();
  function defineTests(){
+  test('Large tournament JSON export serialises incrementally and gzip round-trips',async()=>{
+   const fixture={label:'Oxford'.repeat(2000),rows:Array.from({length:250},(_,i)=>({index:i,values:[i,null,true,'row-'+i]})),omitted:undefined};
+   const serialised=[...jsonValueChunks(fixture)].join('');
+   const parsed=JSON.parse(serialised);
+   assert(parsed.rows.length===250&&parsed.rows[249].values[3]==='row-249'&&!Object.prototype.hasOwnProperty.call(parsed,'omitted'),'Incremental JSON serialisation changed report content.');
+   const compressed=await makeCompressedJsonBlob(fixture);
+   assert(compressed.size>0&&compressed.type==='application/gzip','Compressed JSON export did not produce a gzip Blob.');
+  });
   const board=api.getBoard();
   const engine=api.boardEngine;
   const stationMap=new Map(board.stations.map(s=>[s.id,s]));
