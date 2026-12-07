@@ -4,22 +4,86 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The Oxford Game — Test Runner</title>
 <style>
-:root{color-scheme:light}*{box-sizing:border-box}body{font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;background:#f3f5f8;color:#172033}.wrap{max-width:900px;margin:0 auto;padding:24px 16px 48px}h1{font-size:1.6rem;margin:0 0 6px}.muted{color:#5d6879}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}button{border:0;border-radius:8px;background:#002147;color:white;padding:11px 16px;font-weight:650;cursor:pointer}button.secondary{background:#e2e8f0;color:#172033}button:disabled{opacity:.5;cursor:wait}select{border:1px solid #cbd5e1;border-radius:8px;padding:8px;background:white;color:#172033}.panel{background:white;border:1px solid #dce2ea;border-radius:12px;padding:16px;margin:14px 0}.summary{display:flex;gap:18px;flex-wrap:wrap;font-weight:700}.result{padding:11px 0;border-top:1px solid #e8edf2}.pass{color:#087443}.fail{color:#b42318}.tag{font-size:12px;font-weight:800;letter-spacing:.04em;margin-right:8px}.detail{color:#596579;font-size:13px;margin:3px 0 0 27px}#game-frame{position:absolute;width:1px;height:1px;left:-10000px;border:0}#status{padding:10px 12px;background:#e8eef6;border-radius:8px;color:#24364d}.progress-track{height:14px;background:#e5eaf1;border-radius:999px;overflow:hidden;margin:12px 0 7px}.progress-fill{height:100%;width:0;background:#16734b;transition:width .18s ease}.progress-meta{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:700}.progress-sub{font-size:12px;color:#5d6879;margin-top:5px}.foot{font-size:13px;color:#5d6879}
+:root{color-scheme:light;--navy:#002147;--ink:#172033;--muted:#647084;--line:#dce3ec;--paper:#fff;--bg:#f3f6fa;--green:#087443;--red:#b42318}
+*{box-sizing:border-box}body{font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;background:var(--bg);color:var(--ink)}
+.wrap{max-width:980px;margin:0 auto;padding:22px 16px 48px}h1{font-size:1.55rem;line-height:1.2;margin:0 0 5px}.muted,.foot{color:var(--muted)}.muted{font-size:14px}
+.buildbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#e8eef6;border:1px solid #d5dfeb;border-radius:12px;padding:12px 14px;margin:16px 0}.buildlabel{font-size:11px;text-transform:uppercase;letter-spacing:.09em;font-weight:800;color:#526176}.buildvalue{font-size:15px;font-weight:800;color:var(--navy)}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding:5px;background:#e5eaf1;border-radius:12px;margin:0 0 14px}.tab{background:transparent;color:#435168;border:0;border-radius:8px;padding:11px 8px;font-weight:750}.tab[aria-selected=true]{background:#fff;color:var(--navy);box-shadow:0 1px 4px #17203320}
+button{border:0;border-radius:9px;background:var(--navy);color:white;padding:10px 14px;font-weight:700;cursor:pointer;min-height:42px}button.secondary{background:#e7edf4;color:#24364d}button:disabled{opacity:.48;cursor:wait}select,input[type=number]{border:1px solid #cbd5e1;border-radius:8px;padding:9px;background:white;color:var(--ink);min-height:40px}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:13px;padding:16px;margin:12px 0;box-shadow:0 1px 2px #17203308}.toolbar{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin:12px 0}.action-row{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}.summary{display:flex;gap:18px;flex-wrap:wrap;font-weight:750}.pass{color:var(--green)}.fail{color:var(--red)}.tag{font-size:12px;font-weight:850;letter-spacing:.04em;margin-right:8px}.result{padding:12px 0;border-top:1px solid #e8edf2}.detail{color:#596579;font-size:13px;margin:3px 0 0 27px;overflow-wrap:anywhere}
+#game-frame,#diag-frame{position:absolute;width:1px;height:1px;left:-10000px;border:0}#status,#diag-status,#tournament-status{padding:10px 12px;background:#edf2f8;border-radius:9px;color:#24364d;overflow-wrap:anywhere}.progress-track{height:13px;background:#e5eaf1;border-radius:999px;overflow:hidden;margin:12px 0 7px}.progress-fill{height:100%;width:0;background:#16734b;transition:width .18s ease}.progress-meta{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:750}.progress-sub{font-size:12px;color:var(--muted);margin-top:5px}.foot{font-size:13px}.filterbar{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:12px 0}.filter-btn{min-height:36px;padding:7px 12px}.filter-btn[aria-pressed=true]{background:var(--navy);color:white}.filter-btn[aria-pressed=false]{background:#e7edf4;color:#24364d}.empty-state{padding:18px 10px;text-align:center;color:var(--muted)}
+details.strategy-details{border:1px solid var(--line);border-radius:11px;background:#fbfcfe;margin:12px 0}details.strategy-details>summary{cursor:pointer;font-weight:750;padding:13px 14px;color:#24364d}details.strategy-details[open]>summary{border-bottom:1px solid var(--line)}.strategy-inner{padding:12px}.strategy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.strategy-grid label{display:flex;align-items:center;gap:8px;padding:7px 8px;background:#fff;border:1px solid #edf0f4;border-radius:8px}.strategy-grid input{width:18px;height:18px;accent-color:var(--navy)}.field{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.field label,.footlabel{font-size:13px;color:#526176;font-weight:650}.status-heading{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.section-title{font-size:1.02rem;margin:0 0 8px}.subtle{font-weight:400;color:var(--muted);font-size:13px}
+@media(max-width:560px){.wrap{padding:16px 11px 36px}.panel{padding:13px}.tabs{gap:4px}.tab{font-size:13px;padding:10px 4px}.toolbar>*{max-width:100%}.field{align-items:flex-start}.field label{width:100%}.buildbar{padding:10px 12px}}
 </style></head>
 <body><main class="wrap">
-<h1>The Oxford Game — Automated Test Runner</h1>
-<div class="muted">A separate developer tool. It loads the game in a hidden frame and checks board integrity, rules and turn flow. AI diagnostics run independently in a separate game instance. It does not start or alter a normal game.</div>
-<div class="toolbar"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="diagnostics" class="secondary">Start diagnostics separately</button><button id="clear" class="secondary">Clear test results</button><button id="copy" class="secondary">Copy test report</button><button id="copy-failed" class="secondary" disabled>Copy failed tests only</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button><label for="tournament-seed-set" class="foot">Seed set</label><select id="tournament-seed-set" aria-label="Tournament seed set"><option value="initial">Original batch (20321202–04)</option><option value="replication">Independent replication (20321205–07)</option></select><label for="tournament-seed-offset" class="foot">Seed start index</label><input id="tournament-seed-offset" type="number" min="0" max="10000" step="1" value="0" aria-label="Seed start index" style="width:76px"><button id="next-seed-batch" class="secondary" type="button">Next 10 seeds</button><label for="tournament-seeds" class="foot">Seeds to run</label><select id="tournament-seeds" aria-label="Number of tournament seeds"><option value="1">1 seed</option><option value="2">2 seeds</option><option value="3">3 seeds</option><option value="6">6 seeds</option><option value="10">10 seeds</option><option value="20">20 seeds</option><option value="30">30 seeds</option></select><label class="foot"><input id="tournament-cross-sets" type="checkbox"> Cross all Souvenir-set assignments (full seat audit; 6× games)</label><button id="tournament" class="secondary" disabled>Run matched AI tournament</button><button id="resume-tournament" class="secondary" disabled>Resume saved tournament</button><button id="discard-tournament" class="secondary" disabled>Discard saved progress</button><button id="prepare-saved-export" class="secondary" type="button" disabled>Prepare saved export</button><button id="download-tournament" class="secondary" disabled>Export tournament results</button></div>
-<section class="panel" id="tournament-selection">
-<b>Strategies included in tournament:</b>
-<div class="toolbar" style="margin:10px 0"><button id="strategy-all" class="secondary" type="button">Select all</button><button id="strategy-route-set" class="secondary" type="button">Route diagnostic set</button><button id="strategy-hazard-trio" class="secondary" type="button">Hazard trio</button><button id="strategy-none" class="secondary" type="button">Clear selection</button></div>
-<div id="strategy-options" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:9px"></div>
-<div class="foot" id="tournament-estimate" style="margin-top:12px">14 strategies · 364 combinations · 2,184 games per seed</div>
+<header>
+ <h1>The Oxford Game — Developer Test Bench</h1>
+ <div class="muted">Regression tests, AI diagnostics and matched simulations. These tools run separately from a normal game.</div>
+ <div class="buildbar"><div><div class="buildlabel">Engine build</div><div class="buildvalue" id="engine-build">Loading build information…</div></div><div class="foot">Developer tools · local browser session</div></div>
+</header>
+<nav class="tabs" role="tablist" aria-label="Developer tools">
+ <button class="tab" id="tab-tests" role="tab" aria-selected="true" aria-controls="panel-tests" data-tab="tests">Tests</button>
+ <button class="tab" id="tab-diagnostics" role="tab" aria-selected="false" aria-controls="panel-diagnostics" data-tab="diagnostics">Diagnostics</button>
+ <button class="tab" id="tab-simulations" role="tab" aria-selected="false" aria-controls="panel-simulations" data-tab="simulations">Simulations</button>
+</nav>
+<section class="tab-panel" id="panel-tests" role="tabpanel" aria-labelledby="tab-tests">
+ <div class="panel">
+  <h2 class="section-title">Regression tests</h2>
+  <div class="action-row"><button id="run">Run tests only</button><button id="run-all" class="secondary">Run tests + start diagnostics</button><button id="rerun" class="secondary">Run failed tests again</button><button id="clear" class="secondary">Clear test results</button></div>
+  <div id="status" aria-live="polite">Loading the game’s test interface…</div>
+ </div>
+ <div class="panel">
+  <div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div>
+  <div class="filterbar" aria-label="Filter test results"><span class="footlabel">Show:</span><button class="filter-btn" id="filter-all" aria-pressed="true" type="button">All</button><button class="filter-btn" id="filter-passed" aria-pressed="false" type="button">Passed</button><button class="filter-btn" id="filter-failed" aria-pressed="false" type="button">Failed</button><span class="foot" id="filter-count"></span></div>
+  <div id="results" aria-live="polite"></div>
+ </div>
+ <div class="panel"><div class="action-row"><button id="copy" class="secondary">Copy test report</button><button id="copy-failed" class="secondary" disabled>Copy failed tests only</button></div></div>
 </section>
-<div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 2,184 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Optional full audit crosses every Souvenir-set assignment with every strategy seating; completed games are checkpointed in this browser so an interrupted tournament can be resumed.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
-<section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
-<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.6.5"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.6.5"></iframe>
+<section class="tab-panel" id="panel-diagnostics" role="tabpanel" aria-labelledby="tab-diagnostics" hidden>
+ <div class="panel">
+  <h2 class="section-title">AI diagnostics</h2>
+  <p class="foot">Runs controlled decision comparisons and full-game simulations in a separate game instance. Regression tests can run independently.</p>
+  <div class="action-row"><button id="diagnostics">Start diagnostics</button><button id="download-ai" class="secondary" disabled>Download full diagnostics report</button></div>
+  <div class="status-heading"><b>Status</b></div><div id="diag-status" aria-live="polite">Not started</div>
+  <div id="diag-detail" class="foot" style="margin-top:9px">Diagnostics run separately from the regression tests and produce a combined report.</div>
+  <div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div>
+  <div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div>
+  <div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div>
+ </div>
+</section>
+<section class="tab-panel" id="panel-simulations" role="tabpanel" aria-labelledby="tab-simulations" hidden>
+ <div class="panel">
+  <h2 class="section-title">Matched AI tournament</h2>
+  <p class="foot">Run selected strategies through matched games. Completed games are checkpointed in this browser and can be resumed after interruption.</p>
+  <details class="strategy-details" id="tournament-selection">
+   <summary>Strategies included <span class="subtle" id="strategy-selection-count">(14 selected)</span></summary>
+   <div class="strategy-inner">
+    <div class="toolbar" style="margin:0 0 10px"><button id="strategy-all" class="secondary" type="button">Select all</button><button id="strategy-route-set" class="secondary" type="button">Route diagnostic set</button><button id="strategy-hazard-trio" class="secondary" type="button">Hazard trio</button><button id="strategy-none" class="secondary" type="button">Clear selection</button></div>
+    <div id="strategy-options" class="strategy-grid"></div>
+   </div>
+  </details>
+  <div class="field">
+   <label for="tournament-seed-set">Seed set</label><select id="tournament-seed-set" aria-label="Tournament seed set"><option value="initial">Original batch (20321202–04)</option><option value="replication">Independent replication (20321205–07)</option></select>
+   <label for="tournament-seed-offset">Seed start index</label><input id="tournament-seed-offset" type="number" min="0" max="10000" step="1" value="0" aria-label="Seed start index" style="width:82px">
+   <button id="next-seed-batch" class="secondary" type="button">Next 10 seeds</button>
+  </div>
+  <div class="field" style="margin-top:10px">
+   <label for="tournament-seeds">Seeds to run</label><select id="tournament-seeds" aria-label="Number of tournament seeds"><option value="1">1 seed</option><option value="2">2 seeds</option><option value="3">3 seeds</option><option value="6">6 seeds</option><option value="10">10 seeds</option><option value="20">20 seeds</option><option value="30">30 seeds</option></select>
+   <label><input id="tournament-cross-sets" type="checkbox"> Cross all Souvenir-set assignments (full seat audit; 6× games)</label>
+  </div>
+  <div class="foot" id="tournament-estimate" style="margin-top:12px">14 strategies · 364 combinations · 2,184 games per seed</div>
+  <div class="action-row"><button id="tournament" disabled>Run matched AI tournament</button><button id="resume-tournament" class="secondary" disabled>Resume saved tournament</button><button id="discard-tournament" class="secondary" disabled>Discard saved progress</button></div>
+  <div class="action-row"><button id="prepare-saved-export" class="secondary" type="button" disabled>Prepare saved export</button><button id="download-tournament" class="secondary" disabled>Export tournament results (.json.gz)</button></div>
+ </div>
+ <div class="panel">
+  <div class="status-heading"><b>Simulation status</b></div><div id="tournament-status" aria-live="polite">Not started</div>
+  <div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div>
+  <div class="progress-meta"><span id="tournament-count">0 / 2,184 games</span><span id="tournament-pct">0%</span></div>
+  <div id="tournament-summary" class="foot" style="margin-top:10px">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Optional full audit crosses every Souvenir-set assignment with every strategy seating.</div>
+ </div>
+</section>
+<p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b>, <b>random-source.js</b>, <b>engine-state.js</b>, <b>move-simulation.js</b>, <b>turn-simulation.js</b>, <b>game-simulation.js</b>, <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser.</p>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.6.6"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.6.6"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -28,12 +92,27 @@
  // The game runs in a same-origin iframe: its Set objects belong to a different JS realm.
  // Use the intrinsic brand rather than parent-realm instanceof.
  const isSet=value=>Object.prototype.toString.call(value)==='[object Set]' && typeof value?.has==='function' && typeof value?.add==='function';
+ let resultFilter='all';
+ function renderResults(){
+  const host=$('results');host.innerHTML='';
+  const visible=lastResults.filter(r=>resultFilter==='all'||(resultFilter==='passed'?r.pass:!r.pass));
+  $('filter-count').textContent=lastResults.length?`${visible.length} shown`:'';
+  if(!visible.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent=lastResults.length?'No tests match this filter.':'Run the test suite to see results here.';host.append(empty);return;}
+  for(const r of visible){const el=document.createElement('div');el.className='result';const tag=document.createElement('span');tag.className='tag '+(r.pass?'pass':'fail');tag.textContent=r.pass?'PASS':'FAIL';const name=document.createElement('strong');name.textContent=r.test.name;el.append(tag,name);if(r.message){const detail=document.createElement('div');detail.className='detail';detail.textContent=r.message;el.append(detail);}host.append(el);}
+ }
+ function setResultFilter(filter){resultFilter=filter;[['all','filter-all'],['passed','filter-passed'],['failed','filter-failed']].forEach(([value,id])=>$(id).setAttribute('aria-pressed',String(value===filter)));renderResults();}
+ $('filter-all').addEventListener('click',()=>setResultFilter('all'));
+ $('filter-passed').addEventListener('click',()=>setResultFilter('passed'));
+ $('filter-failed').addEventListener('click',()=>setResultFilter('failed'));
+ renderResults();
+ function activateTab(name){['tests','diagnostics','simulations'].forEach(tab=>{const active=tab===name;$('tab-'+tab).setAttribute('aria-selected',String(active));$('panel-'+tab).hidden=!active;});}
+ document.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>activateTab(button.dataset.tab)));
  const test=(name,fn)=>tests.push({name,fn});
  const configure=(extra={})=>api.configure({players:[{name:'Test Human',type:'human',stationId:'sheldonian',souvenirs:[]}],...extra});
 
  frame.addEventListener('load',()=>{
    try { api=frame.contentWindow.OxfordGameTest; if(!api)throw new Error('Test interface not found. Check that index.html is the paired game build.');
-     $('status').textContent=`Game test interface ready (${api.version}).`; defineTests(); updateTournamentEstimate(); $('run').disabled=false; $('run-all').disabled=false; $('rerun').disabled=false; $('diagnostics').disabled=false; if(new URLSearchParams(location.search).get('run')==='1') run();
+     $('status').textContent=`Game test interface ready (${api.version}).`; $('engine-build').textContent=`${api.version} · Test Bench UI 3.6.6`; defineTests(); updateTournamentEstimate(); $('run').disabled=false; $('run-all').disabled=false; $('rerun').disabled=false; $('diagnostics').disabled=false; if(new URLSearchParams(location.search).get('run')==='1') run();
    } catch(e){$('status').textContent='Could not connect to the game: '+e.message;}
  });
  $('run').disabled=true; $('run-all').disabled=true; $('rerun').disabled=true; $('diagnostics').disabled=true;
@@ -125,7 +204,10 @@
        }catch(error){controller.error(error);}
      }
    });
-   return await new Response(stream.pipeThrough(new CompressionStream('gzip'))).blob();
+   const compressed=await new Response(stream.pipeThrough(new CompressionStream('gzip'))).blob();
+   // Response.blob() does not infer a MIME type from CompressionStream. Set it explicitly
+   // so consumers and the regression test can identify the gzip payload correctly.
+   return new Blob([compressed],{type:'application/gzip'});
  }
  async function downloadJsonReport(report,filename,statusElement){
    if(!report){if(statusElement)statusElement.textContent='The report is not ready yet.';return;}
@@ -143,9 +225,9 @@
      if(statusElement)statusElement.textContent='Export failed: '+(error?.message||String(error));
    }
  }
- $('download-ai').addEventListener('click',()=>downloadJsonReport(diagnosticsReport,'oxford-game-milestone-3.6.5-ai-diagnostics.json',$('diag-status')));
+ $('download-ai').addEventListener('click',()=>downloadJsonReport(diagnosticsReport,'oxford-game-milestone-3.6.5.1-ai-diagnostics.json',$('diag-status')));
  $('tournament').addEventListener('click',()=>runTournament(false));
- $('download-tournament').addEventListener('click',()=>downloadJsonReport(tournamentReport,'oxford-game-milestone-3.6.5-ai-tournament.json',$('tournament-status')));
+ $('download-tournament').addEventListener('click',()=>downloadJsonReport(tournamentReport,'oxford-game-milestone-3.6.5.1-ai-tournament.json',$('tournament-status')));
  $('prepare-saved-export').addEventListener('click',async()=>{
    $('prepare-saved-export').disabled=true;$('tournament-status').textContent='Rebuilding the export from saved completed games…';
    try{
@@ -163,7 +245,7 @@
  function getSelectedStrategies(){return tournamentStrategies.filter(s=>$('strategy-'+s).checked);}
  function updateTournamentEstimate(){
   const n=getSelectedStrategies().length,c=n<3?0:n*(n-1)*(n-2)/6,seeds=Number($('tournament-seeds').value)||1,sets=$('tournament-cross-sets').checked?6:1,gamesPerSeed=c*6*sets;
-  $('tournament-estimate').textContent=`${n} strategies · ${c} combinations · ${gamesPerSeed} games per seed · ${gamesPerSeed*seeds} total games${sets===6?' · full seat/Souvenir-set crossing':''}${n<3?' — select at least three strategies':''}`;
+  $('tournament-estimate').textContent=`${n} strategies · ${c} combinations · ${gamesPerSeed} games per seed · ${gamesPerSeed*seeds} total games${sets===6?' · full seat/Souvenir-set crossing':''}${n<3?' — select at least three strategies':''}`; $('strategy-selection-count').textContent=`(${n} selected)`;
   $('tournament').disabled=!api||n<3||tournamentRunning;
   $('tournament-count').textContent=`0 / ${gamesPerSeed*seeds} games`;
  }
@@ -289,6 +371,10 @@
    assert(parsed.rows.length===250&&parsed.rows[249].values[3]==='row-249'&&!Object.prototype.hasOwnProperty.call(parsed,'omitted'),'Incremental JSON serialisation changed report content.');
    const compressed=await makeCompressedJsonBlob(fixture);
    assert(compressed.size>0&&compressed.type==='application/gzip','Compressed JSON export did not produce a gzip Blob.');
+   assert(typeof DecompressionStream==='function','This browser cannot verify gzip decompression.');
+   const roundTripText=await new Response(compressed.stream().pipeThrough(new DecompressionStream('gzip'))).text();
+   const roundTrip=JSON.parse(roundTripText);
+   assert(roundTrip.rows.length===fixture.rows.length&&roundTrip.rows[249].values[3]==='row-249'&&roundTrip.label===fixture.label,'Gzip export did not round-trip to the original JSON content.');
   });
   const board=api.getBoard();
   const engine=api.boardEngine;
@@ -1848,7 +1934,7 @@
   const results=[];
   for(const t of selected){let result={test:t,pass:false,message:''};try{const value=t.fn();if(value&&typeof value.then==='function'){const resolved=await value;if(typeof resolved==='string')result.message=resolved;}else if(typeof value==='string')result.message=value;result.pass=true;}catch(e){result.message=e?.message||String(e);}results.push(result);}
   lastResults=which?[...lastResults.filter(r=>r.pass),...results]:results;
-  for(const r of results){const el=document.createElement('div');el.className='result';const tag=document.createElement('span');tag.className='tag '+(r.pass?'pass':'fail');tag.textContent=r.pass?'PASS':'FAIL';const name=document.createElement('strong');name.textContent=r.test.name;el.append(tag,name);if(r.message){const detail=document.createElement('div');detail.className='detail';detail.textContent=r.message;el.append(detail);}$('results').append(el);}
+  renderResults();
   const pass=lastResults.filter(r=>r.pass).length,fail=lastResults.filter(r=>!r.pass).length;
   $('total').textContent=`${lastResults.length} tests`;$('passed').textContent=`${pass} passed`;$('failed').textContent=`${fail} failed`;
   $('status').textContent=fail?`${fail} test(s) failed. Details are listed below.`:`All ${pass} tests passed.`;
@@ -1970,6 +2056,6 @@
   }catch(e){$('diag-status').textContent='Failed — diagnostics did not complete.';$('diag-detail').textContent=e?.message||String(e);$('game-progress-detail').textContent='Stopped before completion. Check the error above; completed-game count is retained.';}
   finally{diagnosticsRunning=false;$('diagnostics').disabled=false;}
  }
- $('clear').addEventListener('click',()=>{lastResults=[];$('results').innerHTML='';$('total').textContent='0 tests';$('passed').textContent='0 passed';$('failed').textContent='0 failed';$('copy-failed').disabled=true;$('status').textContent='Results cleared.';});
+ $('clear').addEventListener('click',()=>{lastResults=[];renderResults();$('total').textContent='0 tests';$('passed').textContent='0 passed';$('failed').textContent='0 failed';$('copy-failed').disabled=true;$('status').textContent='Results cleared.';});
 })();
 </script></body></html>
