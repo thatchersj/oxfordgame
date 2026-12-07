@@ -329,7 +329,7 @@
   }
   games.sort((a,b)=>a.id-b.id);
   const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
-  const report={schema:'oxford-ai-tournament-v15',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 44.0 — Milestone 3.6.4 Seat and Souvenir Allocation Audit',
+  const report={schema:'oxford-ai-tournament-v15',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 44.1 — Milestone 3.6.4.1 Tournament Export Fix',
    randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
    method:options.crossSouvenirSets?'Matched full-game three-player races across all six strategy seat permutations crossed with all six Souvenir-set assignments per seed. Each matched group shares its seed, six legal initial blockers and shuffled 70-card Hazard deck; every strategy-seat-Souvenir-set cell is observed four times per seed.':'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed, with the three Souvenir sets fixed to seats. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
    initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},
