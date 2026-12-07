@@ -19,7 +19,7 @@
 <div id="status">Loading the game’s test interface…</div><section class="panel"><b>Matched AI tournament:</b> <span id="tournament-status">Not started</span><div class="progress-track"><div class="progress-fill" id="tournament-fill"></div></div><div class="progress-meta"><span id="tournament-count">0 / 2,184 games</span><span id="tournament-pct">0%</span></div><div id="tournament-summary" class="foot">Runs every selected three-strategy combination with all six seating permutations and six legal initial blockers. Optional full audit crosses every Souvenir-set assignment with every strategy seating; completed games are checkpointed in this browser so an interrupted tournament can be resumed.</div></section><div class="panel"><b>AI diagnostics:</b> <span id="diag-status">Not started</span><div id="diag-detail" class="foot">Diagnostics run separately from the regression tests and produce a combined report.</div><div class="progress-track" role="progressbar" aria-label="Full-game simulation progress" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" id="game-progress-track"><div class="progress-fill" id="game-progress-fill"></div></div><div class="progress-meta"><span id="game-progress-count">0 / 360 games</span><span id="game-progress-percent">0%</span></div><div class="progress-sub" id="game-progress-detail">Waiting for diagnostics to start.</div></div>
 <section class="panel"><div class="summary"><span id="total">0 tests</span><span class="pass" id="passed">0 passed</span><span class="fail" id="failed">0 failed</span></div><div id="results" aria-live="polite"></div></section>
 <p class="foot">Keep this file, <b>index.html</b>, <b>board-data.js</b> and <b>random-source.js</b>, <b>engine-state.js</b> and <b>move-simulation.js</b> and <b>turn-simulation.js</b> and <b>game-simulation.js</b> and <b>ai-policies.js</b> and <b>legacy-ai-adapters.js</b> together. Open this page in a modern browser. If the game file is renamed, keep the name <b>index.html</b> or update the iframe source in this test runner.</p>
-</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.6.4.2"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.6.4.2"></iframe>
+</main><iframe id="game-frame" title="Regression test instance" src="index.html?test=1&build=3.6.5"></iframe><iframe id="diag-frame" title="AI diagnostics instance" src="about:blank" data-src="index.html?test=1&build=3.6.5"></iframe>
 <script>
 (() => {
  const $=id=>document.getElementById(id), frame=$('game-frame'), diagFrame=$('diag-frame');
@@ -143,9 +143,9 @@
      if(statusElement)statusElement.textContent='Export failed: '+(error?.message||String(error));
    }
  }
- $('download-ai').addEventListener('click',()=>downloadJsonReport(diagnosticsReport,'oxford-game-milestone-3.6.4.2-ai-diagnostics.json',$('diag-status')));
+ $('download-ai').addEventListener('click',()=>downloadJsonReport(diagnosticsReport,'oxford-game-milestone-3.6.5-ai-diagnostics.json',$('diag-status')));
  $('tournament').addEventListener('click',()=>runTournament(false));
- $('download-tournament').addEventListener('click',()=>downloadJsonReport(tournamentReport,'oxford-game-milestone-3.6.4.2-ai-tournament.json',$('tournament-status')));
+ $('download-tournament').addEventListener('click',()=>downloadJsonReport(tournamentReport,'oxford-game-milestone-3.6.5-ai-tournament.json',$('tournament-status')));
  $('prepare-saved-export').addEventListener('click',async()=>{
    $('prepare-saved-export').disabled=true;$('tournament-status').textContent='Rebuilding the export from saved completed games…';
    try{
@@ -189,7 +189,7 @@
  }
  buildStrategySelector();
 
- const CHECKPOINT_DB='oxford-game-tournament-checkpoints-v4',CHECKPOINT_STORE='records',CHECKPOINT_ID='active';
+ const CHECKPOINT_DB='oxford-game-tournament-checkpoints-v5',CHECKPOINT_STORE='records',CHECKPOINT_ID='active-v5';
  function checkpointDb(){
   return new Promise((resolve,reject)=>{
    if(!('indexedDB' in window)){reject(new Error('This browser does not support durable tournament checkpoints.'));return;}
@@ -259,11 +259,10 @@
    $('tournament-count').textContent=`${completedIds.size} / ${schedule.length} games`;$('tournament-pct').textContent=Math.round(completedIds.size/schedule.length*100)+'%';$('tournament-fill').style.width=(completedIds.size/schedule.length*100)+'%';
    const deck=[];board.hazardCards.forEach(c=>{for(let i=0;i<c.count;i++)deck.push({id:c.id,title:c.id,desc:'',effect:c.effect});});
    const createSnapshot=row=>{
-    const rng=R.createStreams(row.seed*1009+Number(row.matchId.split('-').slice(1).join(''))),ids=board.stations.map(s=>s.id).filter(id=>id!=='sheldonian');
-    for(let i=ids.length-1;i>0;i--){const j=rng.get('benchmark').nextInt(i+1);[ids[i],ids[j]]=[ids[j],ids[i]];}
+    const rng=R.createStreams(row.seed*1009+Number(row.matchId.split('-').slice(1).join(''))),sets=sim.buildSouvenirSets(board.souvenirPool.map(s=>s.id),rng.get('benchmark'));
     const cards=deck.map(c=>({...c}));for(let i=cards.length-1;i>0;i--){const j=rng.get('hazard').nextInt(i+1);[cards[i],cards[j]]=[cards[j],cards[i]];}
     const initialBlockers=sim.initialBlockerLayout(board.stations.map(st=>st.id),6,rng.get('benchmark'));
-    api.configure({seed:row.seed*1009+Number(row.matchId.split('-').slice(1).join('')),players:row.strategies.map((strategy,i)=>{const setIndex=(row.souvenirSetOrder||[1,2,3])[i]-1;return {id:`p${i+1}`,name:strategy,type:strategy.startsWith('legacy-')?strategy.slice(7):strategy,stationId:'sheldonian',currentLine:null,souvenirs:ids.slice(setIndex*6,setIndex*6+6).map(stationId=>({stationId,visited:false}))};}),hazardDeck:cards,blockers:initialBlockers,initialBlockersLeft:[0,0,0]});
+    api.configure({seed:row.seed*1009+Number(row.matchId.split('-').slice(1).join('')),players:row.strategies.map((strategy,i)=>{const setIndex=(row.souvenirSetOrder||[1,2,3])[i]-1;return {id:`p${i+1}`,name:strategy,type:strategy.startsWith('legacy-')?strategy.slice(7):strategy,stationId:'sheldonian',currentLine:null,souvenirs:sets[setIndex].map(stationId=>({stationId,visited:false}))};}),hazardDeck:cards,blockers:initialBlockers,initialBlockersLeft:[0,0,0]});
     return api.engineState.capture();
    };
    tournamentReport=await sim.runBatch(schedule,createSnapshot,{initialGames,seedSet:$('tournament-seed-set').value,seedStartIndex:Number($('tournament-seed-offset').value)||0,crossSouvenirSets:$('tournament-cross-sets').checked,maxTurns:360,maxTransitions:12000,batchSize:1,onProgress:async p=>{
@@ -410,6 +409,21 @@
    assert(blocked.status==='six-dependent','A blocker on Longbridges’ only exit (Greenbanks) must require a six to escape.');
    assert(blocked.directions.length===1&&blocked.directions[0].exitStationId==='greenbanks'&&blocked.directions[0].status==='blocked','The blocked terminal exit was not identified in diagnostics.');
    assert(clear.status==='single-exit'&&clear.directions[0].status==='open','A clear terminal exit should retain the single-exit classification.');
+  });
+  test('Tournament Souvenir sets use only the legal non-square Souvenir pool',()=>{
+   const bench=frame.contentWindow.OxfordTournamentBenchmark,board=frame.contentWindow.OxfordGameTest.getBoard(),pool=board.souvenirPool;
+   assert(Array.isArray(pool)&&pool.length===57,'The public test board must expose the 57-station legal Souvenir pool.');
+   assert(pool.every(s=>s.type!=='square'&&s.id!=='sheldonian'),'The legal Souvenir pool contains a square or Sheldonian.');
+   const random={nextInt:max=>max-1},sets=bench.buildSouvenirSets(pool.map(s=>s.id),random),flat=sets.flat();
+   assert(sets.length===3&&sets.every(set=>set.length===6),'Exactly three six-objective Souvenir sets must be dealt.');
+   assert(new Set(flat).size===18&&flat.every(id=>pool.some(s=>s.id===id)),'Souvenir sets must contain 18 unique legal destinations.');
+  });
+  test('Tournament export records the six actual public objectives and their network distances',()=>{
+   const bench=frame.contentWindow.OxfordTournamentBenchmark,api=frame.contentWindow.OxfordGameTest,board=api.getBoard(),pool=board.souvenirPool;
+   const ids=pool.slice(0,18).map(s=>s.id),players=[1,2,3].map(i=>({id:`p${i}`,souvenirs:ids.slice((i-1)*6,i*6).map(stationId=>({stationId,visited:false}))}));
+   const allocations=bench.describeSouvenirAllocations(players,{p1:'commuter',p2:'committed-route-planner',p3:'disruption-aware'});
+   assert(allocations.length===3&&allocations.every(x=>x.objectives.length===6),'Initial allocation metadata must contain six objectives per player.');
+   assert(allocations.flatMap(x=>x.objectives).every(x=>pool.some(s=>s.id===x.stationId)&&typeof x.stationName==='string'&&Number.isFinite(x.clearDistance)&&Number.isFinite(x.initialBlockerAwareDistance)),'Allocation metadata is missing a legal destination name or network distance.');
   });
   test('Tournament seed offsets generate non-overlapping deterministic batches',()=>{
    const bench=frame.contentWindow.OxfordTournamentBenchmark,a=bench.buildSeedList('replication',10,0),b=bench.buildSeedList('replication',10,10);

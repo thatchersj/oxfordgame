@@ -24,6 +24,14 @@
   }
   return rows;
  }
+ function buildSouvenirSets(stationIds,random){
+  if(!Array.isArray(stationIds)||stationIds.length<18)throw new TypeError('Souvenir allocation requires at least 18 eligible station IDs.');
+  if(!random||typeof random.nextInt!=='function')throw new TypeError('Souvenir allocation requires an explicit random stream.');
+  const ids=[...stationIds];
+  if(ids.some(id=>typeof id!=='string'||!id||id==='sheldonian')||new Set(ids).size!==ids.length)throw new Error('Souvenir pool must contain unique, valid, non-Sheldonian station IDs.');
+  for(let i=ids.length-1;i>0;i--){const j=random.nextInt(i+1);[ids[i],ids[j]]=[ids[j],ids[i]];}
+  return [ids.slice(0,6),ids.slice(6,12),ids.slice(12,18)];
+ }
  const percentile=(values,p)=>{if(!values.length)return 0;const a=[...values].sort((x,y)=>x-y),i=Math.max(0,Math.min(a.length-1,Math.ceil(p*a.length)-1));return a[i];};
  function initialBlockerLayout(stationIds, count=6, random=null){
   if(!Array.isArray(stationIds))throw new TypeError('Initial blocker layout requires station IDs.');
@@ -193,13 +201,23 @@
    decisionTiming:timings.map(x=>({...x,strategy:assignment[x.playerId]})),moveDecisionContexts,stallDiagnostics:diagnose(result,assignment),routeCommitment:result.policyDiagnostics||{},
    players:players.map(p=>({id:p.id,strategy:assignment[p.id],stationId:p.stationId,souvenirsCollected:(p.souvenirs||[]).filter(s=>s.visited).length,souvenirsRemaining:(p.souvenirs||[]).filter(s=>!s.visited).length,finished:(p.souvenirs||[]).every(s=>s.visited)&&p.stationId==='sheldonian'}))};
  }
+ function describeSouvenirAllocations(players,assignment={},setOrder=[1,2,3],blockers=[]){
+  const board=root.OxfordBoardData,blockerSet=new Set(blockers||[]);
+  return players.map(p=>{const seat=Number(String(p.id||'').replace(/^p/,''))||0;return {playerId:p.id,strategy:assignment[p.id]||null,souvenirSet:seat?setOrder[seat-1]||null:null,objectives:(p.souvenirs||[]).map(item=>{
+   const station=board?.STATION_MAP?.get(item.stationId),distance=board?.graphDist?.('sheldonian',item.stationId),blockedDistance=board?.blockerAwareDist?.('sheldonian',item.stationId,null,blockerSet);
+   return {stationId:item.stationId,stationName:station?.name||null,stationType:station?.type||null,clearDistance:Number.isFinite(distance)?distance:null,initialBlockerAwareDistance:Number.isFinite(blockedDistance)?blockedDistance:null};
+  })};});
+ }
  function runOne(snapshot,strategies,options={}){
   const assignment={};strategies.forEach((s,i)=>assignment[`p${i+1}`]=s);
   const moveDecisionContexts=[];
+  const players=snapshot.fields.players;
+  const souvenirAllocations=describeSouvenirAllocations(players,assignment,options.souvenirSetOrder||[1,2,3],snapshot.fields.blockers||[]);
   const initialPublicState={
    blockers:[...(snapshot.fields.blockers||[])].sort(),
-   playerStarts:snapshot.fields.players.map(p=>({id:p.id,stationId:p.stationId,line:p.currentLine||null})),
-   souvenirAllocationReplay:{method:'deterministic Fisher-Yates shuffle of non-Sheldonian station IDs; six consecutive destinations dealt to each Souvenir set, then assigned to seats by the recorded set permutation',seed:options.setupSeed??null,matchId:options.matchId??null,souvenirSetOrder:[...(options.souvenirSetOrder||[1,2,3])]} ,
+   playerStarts:players.map(p=>({id:p.id,stationId:p.stationId,line:p.currentLine||null})),
+   souvenirAllocations,
+   souvenirAllocationReplay:{method:'deterministic Fisher-Yates shuffle of the 57-station Souvenir pool (non-square, non-Sheldonian stations); six consecutive destinations dealt to each of three sets, then assigned to seats by the recorded set permutation',seed:options.setupSeed??null,matchId:options.matchId??null,souvenirSetOrder:[...(options.souvenirSetOrder||[1,2,3])]} ,
    hazardDeckOrder:(snapshot.fields.hazardDeck||[]).map(card=>card.id),
    hazardCardCounts:(snapshot.fields.hazardDeck||[]).reduce((counts,card)=>{counts[card.id]=(counts[card.id]||0)+1;return counts;},{}),
    randomStreamsAtStart:JSON.parse(JSON.stringify(snapshot.random||null))
@@ -329,9 +347,9 @@
   }
   games.sort((a,b)=>a.id-b.id);
   const selected=[...new Set(schedule.flatMap(x=>x.strategies))];
-  const report={schema:'oxford-ai-tournament-v15',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 44.2 — Milestone 3.6.4.2 Streaming Compressed Tournament Export',
-   randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. The export preserves a deterministic Souvenir-allocation replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot so a game setup can be reconstructed exactly with the same source/build.',
-   method:options.crossSouvenirSets?'Matched full-game three-player races across all six strategy seat permutations crossed with all six Souvenir-set assignments per seed. Each matched group shares its seed, six legal initial blockers and shuffled 70-card Hazard deck; every strategy-seat-Souvenir-set cell is observed four times per seed.':'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed, with the three Souvenir sets fixed to seats. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
+  const report={schema:'oxford-ai-tournament-v16',createdAt:new Date().toISOString(),buildVersion:'Engine Audit 45.0 — Milestone 3.6.5 Valid Souvenir Allocation Diagnostics',
+   randomisationDefinition:'Each game setup is deterministically generated from seed and matchId using OxfordRandom named benchmark and hazard streams. Souvenir objectives are shuffled only from the game’s 57-station non-square, non-Sheldonian Souvenir pool. The export records each player’s six initial objective IDs, names, types and clear network distances, plus a deterministic replay recipe, exact Hazard deck order, blocker layout, player starts and the complete initial named-stream RNG snapshot.',
+   method:options.crossSouvenirSets?'Matched full-game three-player races across all six strategy seat permutations crossed with all six assignments of three disjoint six-objective sets drawn from the legal Souvenir pool per seed. Each matched group shares its seed, six legal initial blockers and shuffled 70-card Hazard deck; every strategy-seat-Souvenir-set cell is observed four times per seed.':'Matched full-game three-player races across selected strategy trios and all six seat permutations per seed, with three disjoint legal Souvenir sets fixed to seats. Each matched group shares its seed, Souvenir allocation, six legal initial blockers and shuffled 70-card Hazard deck.',
    initialBlockerSetup:{count:6,method:'Six unique non-Sheldonian stations selected by the seeded benchmark random stream; Souvenir destinations remain eligible, matching the game rule.'},
    timingDefinition:'Decision timing measures synchronous policy-selector execution only, excluding game simulation, observation construction and rendering. gameRuntimeMs is measured once per game and is not attributed to individual strategies.',
    diagnosticDefinition:'Each game retains its full chronological event log, a redacted strategic decision context for every movement decision, public Hazard draw history, conditional remaining-card probabilities, opponent line-switch opportunity snapshots, and before/after board diagnostics for every Hazard consequence transition. Hazard acquisition context reports observed opponent draws and whether a switch-triggering line choice is available at their current station; it does not predict that they will switch. Card probabilities are conditional on a Hazard draw. Hazard consequences report each player’s own nearest-objective distance and six-dependent entrapment state without exporting opponent objective station identifiers. Exact initial Hazard order and RNG state are retained separately for reproducibility, never in policy observations.',
@@ -342,5 +360,5 @@
    games,summary:aggregate(games,selected),telemetryAudit:auditTelemetry(games,selected)};
   return report;
  }
- root.OxfordTournamentBenchmark=Object.freeze({STRATEGIES,SEED_POOLS,buildSeedList,buildSchedule,runOne,aggregate,runBatch,decisionSummary,diagnose,diagnoseHazards,initialBlockerLayout,auditTelemetry,compactMoveDecisionContext});
+ root.OxfordTournamentBenchmark=Object.freeze({STRATEGIES,SEED_POOLS,buildSeedList,buildSchedule,buildSouvenirSets,describeSouvenirAllocations,runOne,aggregate,runBatch,decisionSummary,diagnose,diagnoseHazards,initialBlockerLayout,auditTelemetry,compactMoveDecisionContext});
 })(typeof window!=='undefined'?window:globalThis);

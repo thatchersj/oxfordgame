@@ -771,7 +771,7 @@
   <script src="game-simulation.js?v=3.6.3"></script>
   <script src="tournament-benchmark.js?v=3.6.3"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 44.2 — Milestone 3.6.4.2 Streaming Compressed Tournament Export";
+    const GAME_BUILD_VERSION = "Engine Audit 45.0 — Milestone 3.6.5 Valid Souvenir Allocation Diagnostics";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -3471,6 +3471,7 @@
         }),
         getBoard: () => ({
           stations: STATIONS.map(s => ({ id: s.id, name: s.name, type: s.type, lines: [...s.lines] })),
+          souvenirPool: SOUVENIR_POOL.map(s => ({ id: s.id, name: s.name, type: s.type, lines: [...s.lines] })),
           lines: Object.keys(LINES),
           routes: Object.fromEntries(Object.entries(LINE_ROUTES).map(([k, v]) => [k, v.map(branch => [...branch])])),
           hazardCards: HAZARD_CARDS.map(c => ({ id: c.id, count: c.count, effect: c.effect }))
