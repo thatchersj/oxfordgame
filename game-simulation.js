@@ -11,21 +11,16 @@
   const getPolicies = () => root.OxfordAIPolicies || null;
   const fail = message => { throw new Error(message); };
   const copy = value => E.cloneValue(value);
-  function observation(snapshot, observerId = null, simulationTurn = null) {
+  function observation(snapshot, observerId = null) {
     const view = E.clone(snapshot), f = view.fields;
-    if(Number.isInteger(simulationTurn)&&simulationTurn>0)f.turn=simulationTurn;
     const observerIndex = observerId === null ? f.currentIdx : f.players.findIndex(p => p.id === observerId);
     if (observerIndex < 0) fail(`Unknown policy observer: ${observerId}`);
     f.currentIdx = observerIndex;
     const me = f.players[observerIndex];
     f.players.forEach(p => { if (p.id !== me.id) p.souvenirs = (p.souvenirs || []).map(s => ({ visited: !!s.visited })); });
-    // Future card order and RNG state are engine-private. Revealed card identities
-    // and current-shuffle draw history remain public for conditional card counting.
+    // Card order and RNG state are engine-private. Public discard/count information
+    // remains available for card counting without exposing the future draw sequence.
     f.publicHazardDeckCount = Array.isArray(f.hazardDeck) ? f.hazardDeck.length : 0;
-    // Revealed card identities are public; the future shuffled order remains private.
-    f.publicHazardHistory = copy(f.publicHazardHistory || []);
-    f.publicHazardCycleDraws = copy(f.publicHazardCycleDraws || []);
-    f.publicTurnCounts = copy(f.publicTurnCounts || {});
     f.hazardDeck = [];
     f.botTurnLogs = [];
     f.telemetryHistory = [];
@@ -59,8 +54,8 @@
       default: return undefined;
     }
   }
-  function decide(provider, type, snapshot, options, requireDecision = false, observerId = null, simulationTurn = null) {
-    const view = observation(snapshot, observerId, simulationTurn), safeOptions = copy(options);
+  function decide(provider, type, snapshot, options, requireDecision = false, observerId = null) {
+    const view = observation(snapshot, observerId), safeOptions = copy(options);
     let result;
     if (typeof provider === 'function') result = provider(type, view, safeOptions, snapshot);
     else if (provider && Array.isArray(provider[type]) && provider[type].length) result = provider[type].shift();
@@ -106,7 +101,6 @@
   function runTurn(snapshot, config = {}) {
     if (!E || !B || !M || !T) fail('Load all Oxford simulation modules before game-simulation.js');
     let current=E.clone(snapshot), transitions=0;
-    const chooseDecision=(provider,type,snapshot,options,requireDecision=false,observerId=null)=>decide(provider,type,snapshot,options,requireDecision,observerId,config.simulationTurn);
     const provider=(type,view,opts,snapshot)=>{
       const queue=config.decisions?.[type];
       if(Array.isArray(queue)&&queue.length) return queue.shift();
@@ -125,7 +119,7 @@
           }else{
             const library=getPolicies();
             if(!library||typeof library.createPolicy!=='function')fail('Oxford AI policy library is not loaded. Deploy ai-policies.js alongside index.html.');
-            policy=selected==='committed-route-planner'?library.createCommittedRoutePolicy():selected==='disruption-aware'?library.createDisruptionAwareRoutePolicy():selected==='advance-only'?library.createAdvancingRoutePolicy('advance-only'):selected==='advance-replan'?library.createAdvancingRoutePolicy('advance-replan'):selected==='advance-threshold'?library.createAdvancingRoutePolicy('advance-threshold'):selected==='advance-threshold-05'?library.createAdvancingRoutePolicy('advance-threshold-05',{switchThreshold:0.05}):selected==='advance-threshold-30'?library.createAdvancingRoutePolicy('advance-threshold-30',{switchThreshold:0.30}):library.createPolicy(selected);
+            policy=selected==='committed-route-planner'?library.createCommittedRoutePolicy():selected==='advance-only'?library.createAdvancingRoutePolicy('advance-only'):selected==='advance-threshold'?library.createAdvancingRoutePolicy('advance-threshold'):library.createPolicy(selected);
           }
           instances[instanceKey]=policy;
         }
@@ -137,10 +131,6 @@
         try {
           const selectedResult=policy(type,view,opts,snapshot);
           metadata=selectedResult?.metadata || null;
-          if(type==='move'&&typeof config.onMoveDecision==='function'){
-            const strategy=typeof selected==='string'?selected:(policy?.policyName||'custom');
-            config.onMoveDecision({playerId:acting.id,strategy,turn:config.simulationTurn,view,options:opts,chosen:selectedResult});
-          }
           return selectedResult;
         } finally {
           if(typeof config.onDecisionTiming==='function') {
@@ -152,84 +142,13 @@
       return undefined;
     }, max=config.maxTransitions || 250;
     const trace=[];
-    let activeHazardContext=null;
-    const boardDelta=(beforeFields,afterFields)=>{
-      const beforeBlockers=[...(beforeFields.blockers||[])].sort(),afterBlockers=[...(afterFields.blockers||[])].sort();
-      const beforeSet=new Set(beforeBlockers),afterSet=new Set(afterBlockers);
-      const players=beforeFields.players.map(oldPlayer=>{
-        const newPlayer=afterFields.players.find(x=>x.id===oldPlayer.id);if(!newPlayer)return null;
-        const before=movementDiagnostic(beforeFields,oldPlayer.id),after=movementDiagnostic(afterFields,oldPlayer.id);
-        const beforeVisited=(oldPlayer.souvenirs||[]).filter(x=>x.visited).length,afterVisited=(newPlayer.souvenirs||[]).filter(x=>x.visited).length;
-        const remainingTourCost=(fields,player)=>{
-          const goals=(player.souvenirs||[]).filter(x=>!x.visited).map(x=>x.stationId);
-          const planner=root.OxfordAIPolicies;
-          if(!planner?.routePlanFrom)return null;
-          const view={fields:{blockers:fields.blockers||[],players:fields.players,currentIdx:0}};
-          const plan=planner.routePlanFrom(view,player.stationId,goals,player.currentLine||null);
-          return Number.isFinite(plan?.cost)?plan.cost:null;
-        };
-        const beforeTourCost=remainingTourCost(beforeFields,oldPlayer),afterTourCost=remainingTourCost(afterFields,newPlayer);
-        const changed=oldPlayer.stationId!==newPlayer.stationId||oldPlayer.currentLine!==newPlayer.currentLine||beforeVisited!==afterVisited||
-          before.entrapment!==after.entrapment||before.objectiveDistance!==after.objectiveDistance||beforeTourCost!==afterTourCost;
-        return {playerId:oldPlayer.id,changed,before:{stationId:before.stationId,lineId:before.lineId,objectiveDistance:before.objectiveDistance,remainingTourCost:beforeTourCost,
-          remainingObjectives:before.remainingObjectives,reachableObjectives:before.reachableObjectives,blockedObjectives:before.blockedObjectives,entrapment:before.entrapment},
-          after:{stationId:after.stationId,lineId:after.lineId,objectiveDistance:after.objectiveDistance,remainingTourCost:afterTourCost,remainingObjectives:after.remainingObjectives,
-          reachableObjectives:after.reachableObjectives,blockedObjectives:after.blockedObjectives,entrapment:after.entrapment}};
-      }).filter(Boolean);
-      return {players,changedPlayers:players.filter(x=>x.changed).map(x=>x.playerId),
-        blockersBefore:beforeBlockers,blockersAfter:afterBlockers,blockersAdded:afterBlockers.filter(x=>!beforeSet.has(x)),blockersRemoved:beforeBlockers.filter(x=>!afterSet.has(x))};
-    };
-    const problemSheetChoiceAnalysis=(fields,targetPlayerId,chooserId,selectedDestinationId)=>{
-      const target=fields.players.find(player=>player.id===targetPlayerId);
-      if(!target)return null;
-      const goals=(target.souvenirs||[]).filter(card=>!card.visited).map(card=>card.stationId);
-      const planner=root.OxfordAIPolicies;
-      const candidates=B.STATIONS.map(station=>{
-        const blockers=new Set(fields.blockers||[]);blockers.delete(station.id); // Teleport arrival reopens a blocker at the destination.
-        const line=station.lines.size>1?null:[...station.lines][0]||null;
-        let remaining=goals.filter(id=>id!==station.id);
-        if(!remaining.length&&station.id!=='sheldonian')remaining=['sheldonian'];
-        // Route-cost evaluation needs only public blockers. Do not pass player
-        // objects (which contain hidden Souvenir station IDs) into diagnostics.
-        const view={fields:{blockers}};
-        const plan=planner?.routePlanFrom?planner.routePlanFrom(view,station.id,remaining,line):null;
-        const entrapment=station.lines.size>1?'at-interchange':line?B.blockerEntrapmentStatus(station.id,line,blockers).status:'unknown';
-        return {stationId:station.id,destinationName:station.name,remainingTourCost:Number.isFinite(plan?.cost)?plan.cost:null,entrapment};
-      });
-      const riskRank=status=>status==='six-dependent'?2:status==='partially-constrained'?1:0;
-      const ranked=candidates.filter(row=>Number.isFinite(row.remainingTourCost)).sort((a,b)=>riskRank(b.entrapment)-riskRank(a.entrapment)||b.remainingTourCost-a.remainingTourCost||a.stationId.localeCompare(b.stationId));
-      const selected=candidates.find(row=>row.stationId===selectedDestinationId),selectedRank=selected&&Number.isFinite(selected.remainingTourCost)?ranked.findIndex(row=>row.stationId===selectedDestinationId)+1:null;
-      const publicCandidate=row=>row?{destinationIndex:B.STATIONS.findIndex(station=>station.id===row.stationId),destinationName:row.destinationName,remainingTourCost:row.remainingTourCost,entrapment:row.entrapment}:null;
-      return {chooserId,targetPlayerId,candidateCount:candidates.length,selectedDestinationIndex:selected?B.STATIONS.findIndex(station=>station.id===selectedDestinationId):-1,selectedDestinationName:selected?.destinationName??null,selectedRemainingTourCost:selected?.remainingTourCost??null,
-        selectedEntrapment:selected?.entrapment??null,selectedWorstCaseRank:selectedRank,worstCaseDestination:publicCandidate(ranked[0]),bestCaseDestination:publicCandidate(ranked[ranked.length-1]),
-        candidates:candidates.map(publicCandidate),rankingDefinition:'Six-dependent destinations rank as most harmful, then partially constrained destinations, then free or single-exit destinations; remaining-tour cost breaks ties within each category.',
-        method:'All board stations are legal Problem Sheet destinations under the current transition rules. Candidates are exported as public board indices and names, never station IDs. Costs are evaluated using only the drawer’s own remaining objectives and public blocker state; opponent Souvenir data is excluded from the calculation and export.'};
-    };
     const record=(name,result)=>{
       const before=current, outcome=copy(result.outcome); current=result.snapshot;
-      if(name==='complete-turn') {
-        current.fields.publicTurnCounts ||= {};
-        const actorId=before.fields.players?.[before.fields.currentIdx]?.id;
-        if(actorId)current.fields.publicTurnCounts[actorId]=(current.fields.publicTurnCounts[actorId]||0)+1;
-        (outcome?.skipped||[]).forEach(row=>{if(row.playerId)current.fields.publicTurnCounts[row.playerId]=(current.fields.publicTurnCounts[row.playerId]||0)+1;});
-      }
-      if(name==='choose-interchange'&&outcome?.hazardDrawn&&outcome.card){
-        const history=current.fields.publicHazardHistory||[];
-        activeHazardContext={cardId:outcome.card.id||null,effect:outcome.card.effect||null,actorId:outcome.playerId||null,turn:config.simulationTurn||null,drawIndex:Math.max(0,history.length-1)};
-        if(history.length&&history[history.length-1].turn==null)history[history.length-1].turn=config.simulationTurn||null;
-        const cycle=current.fields.publicHazardCycleDraws||[];if(cycle.length&&cycle[cycle.length-1].turn==null)cycle[cycle.length-1].turn=config.simulationTurn||null;
-      }
       const event={action:name,outcome};
-      if(name==='direct-destination'&&before.fields.directSelection){
-        const selection=before.fields.directSelection,target=current.fields.players.find(player=>player.id===selection.targetId);
-        event.hazardChoiceAnalysis=problemSheetChoiceAnalysis(before.fields,selection.targetId,selection.chooserId,target?.stationId||null);
-      }
-      if(name==='acknowledge-skipped-turn'&&before.fields.pendingTurnSkipAcknowledgement){
-        event.skippedTurn={playerId:before.fields.pendingTurnSkipAcknowledgement.playerId,cardTitle:before.fields.pendingTurnSkipAcknowledgement.reason?.cardTitle||null};
-      }
-      if(activeHazardContext){event.hazardContext={...activeHazardContext};if(name==='choose-interchange')event.hazardDrawIndex=activeHazardContext.drawIndex;else event.hazardBoardDelta=boardDelta(before.fields,current.fields);}
       if (name==='resolve-hazard') {
-        // Retain the original fields for existing diagnostics and consumers.
+        // resolveHazard's outcome describes the transition, not the card itself.
+        // Capture the card effect and actor from the pre-transition snapshot so
+        // post-game diagnostics can reliably identify MOVE_ALL_BLOCKERS.
         event.hazardEffect=before.fields.pendingHazard?.effect || null;
         event.hazardActorId=before.fields.players?.[before.fields.currentIdx]?.id ?? null;
       }
@@ -239,27 +158,26 @@
       }
       if (name==='relocate-blocker') event.blockerLayout={count:current.fields.blockers.size,source:current.fields.blockerSequence?.source||null};
       trace.push(event); transitions++;
-      if(activeHazardContext&&(current.fields.phase==='TURN_COMPLETE'||current.fields.phase==='GAME_OVER'||name==='acknowledge-skipped-turn'))activeHazardContext=null;
     };
     while (transitions < max) {
       const f=current.fields, phase=f.phase, p=f.players[f.currentIdx];
       if (phase==='GAME_OVER') return {snapshot:current,status:'game-over',winner:f.finishOrder?.[0]||p?.id,transitions,trace};
       if (phase==='ROLL_DIE') { record('roll',T.rollDie(current)); continue; }
       if (phase==='SELECT_MOVE') {
-        const move=chooseDecision(provider,'move',current,{moves:copy(f.reachableMoves)},!!config.requireDecisions);
+        const move=decide(provider,'move',current,{moves:copy(f.reachableMoves)},!!config.requireDecisions);
         if (!move) return {snapshot:current,status:'decision-required',decision:'move',options:copy(f.reachableMoves),transitions,trace};
         record('move',M.simulateMove(current,move)); continue;
       }
       if (phase==='MOVE_BLOCKER') {
-        const seq=f.blockerSequence, source=chooseDecision(provider,'blocker-source',current,{sources:copy(seq.pendingBlockers)},!!config.requireDecisions);
+        const seq=f.blockerSequence, source=decide(provider,'blocker-source',current,{sources:copy(seq.pendingBlockers)},!!config.requireDecisions);
         if (!source) return {snapshot:current,status:'decision-required',decision:'blocker-source',options:copy(seq.pendingBlockers),transitions,trace};
-        const destinations=legalBlockerDestinations(current), destination=chooseDecision(provider,'blocker-destination',current,{from:source,destinations},!!config.requireDecisions);
+        const destinations=legalBlockerDestinations(current), destination=decide(provider,'blocker-destination',current,{from:source,destinations},!!config.requireDecisions);
         if (!destination) return {snapshot:current,status:'decision-required',decision:'blocker-destination',options:destinations,transitions,trace};
         record('relocate-blocker',T.relocateBlocker(current,source,destination)); continue;
       }
       if (phase==='SOUVENIR_ACK') { record('acknowledge-souvenir',T.acknowledgeSouvenir(current)); continue; }
       if (phase==='SELECT_INTERCHANGE') {
-        const lines=[...B.STATION_MAP.get(p.stationId).lines], line=chooseDecision(provider,'interchange',current,{lines},!!config.requireDecisions);
+        const lines=[...B.STATION_MAP.get(p.stationId).lines], line=decide(provider,'interchange',current,{lines},!!config.requireDecisions);
         if (!line) return {snapshot:current,status:'decision-required',decision:'interchange',options:lines,transitions,trace};
         record('choose-interchange',T.chooseInterchangeLine(current,line)); continue;
       }
@@ -267,20 +185,20 @@
       if (phase==='HAZARD_CHOICE') {
         const effect=f.pendingHazard?.effect;
         if(effect==='GOTO_ANYWHERE'){
-          const stations=B.STATIONS.map(s=>s.id), id=chooseDecision(provider,'graduate-destination',current,{stations},!!config.requireDecisions);
+          const stations=B.STATIONS.map(s=>s.id), id=decide(provider,'graduate-destination',current,{stations},!!config.requireDecisions);
           if(!id)return {snapshot:current,status:'decision-required',decision:'graduate-destination',options:stations,transitions,trace};
           record('graduate-destination',T.chooseGraduateDestination(current,id));continue;
         }
         if(effect==='GOTO_GDS_FRIEND'){
-          if(!f.gdsSelection){const branch=chooseDecision(provider,'gds-branch',current,{branches:['gds_jericho','gds_south','gds_east']},!!config.requireDecisions);if(!branch)return {snapshot:current,status:'decision-required',decision:'gds-branch',options:['gds_jericho','gds_south','gds_east'],transitions,trace};record('gds-branch',T.chooseGdsBranch(current,branch));continue;}
-          const ids=f.players.filter(x=>x.id!==p.id).map(x=>x.id),friend=chooseDecision(provider,'gds-friend',current,{players:ids},!!config.requireDecisions);if(!friend)return {snapshot:current,status:'decision-required',decision:'gds-friend',options:ids,transitions,trace};record('gds-friend',T.chooseGdsFriend(current,friend));continue;
+          if(!f.gdsSelection){const branch=decide(provider,'gds-branch',current,{branches:['gds_jericho','gds_south','gds_east']},!!config.requireDecisions);if(!branch)return {snapshot:current,status:'decision-required',decision:'gds-branch',options:['gds_jericho','gds_south','gds_east'],transitions,trace};record('gds-branch',T.chooseGdsBranch(current,branch));continue;}
+          const ids=f.players.filter(x=>x.id!==p.id).map(x=>x.id),friend=decide(provider,'gds-friend',current,{players:ids},!!config.requireDecisions);if(!friend)return {snapshot:current,status:'decision-required',decision:'gds-friend',options:ids,transitions,trace};record('gds-friend',T.chooseGdsFriend(current,friend));continue;
         }
         if(effect==='DIRECT_ANYWHERE'){
-          if(!f.directSelection){const ids=f.players.filter(x=>x.id!==p.id).map(x=>x.id),friend=chooseDecision(provider,'direct-friend',current,{players:ids},!!config.requireDecisions);if(!friend)return {snapshot:current,status:'decision-required',decision:'direct-friend',options:ids,transitions,trace};record('direct-friend',T.chooseDirectFriend(current,friend));continue;}
-          const stations=B.STATIONS.map(s=>s.id),id=chooseDecision(provider,'direct-destination',current,{stations,chooserId:f.directSelection.chooserId},!!config.requireDecisions,f.directSelection.chooserId);if(!id)return {snapshot:current,status:'decision-required',decision:'direct-destination',options:stations,transitions,trace};record('direct-destination',T.chooseDirectDestination(current,id));continue;
+          if(!f.directSelection){const ids=f.players.filter(x=>x.id!==p.id).map(x=>x.id),friend=decide(provider,'direct-friend',current,{players:ids},!!config.requireDecisions);if(!friend)return {snapshot:current,status:'decision-required',decision:'direct-friend',options:ids,transitions,trace};record('direct-friend',T.chooseDirectFriend(current,friend));continue;}
+          const stations=B.STATIONS.map(s=>s.id),id=decide(provider,'direct-destination',current,{stations,chooserId:f.directSelection.chooserId},!!config.requireDecisions,f.directSelection.chooserId);if(!id)return {snapshot:current,status:'decision-required',decision:'direct-destination',options:stations,transitions,trace};record('direct-destination',T.chooseDirectDestination(current,id));continue;
         }
         if(effect==='GOTO_FURTHEST_LINE'){
-          const stations=f.furthestSelection?.stationIds||[],id=chooseDecision(provider,'furthest-destination',current,{stations},!!config.requireDecisions);if(!id)return {snapshot:current,status:'decision-required',decision:'furthest-destination',options:stations,transitions,trace};record('furthest-destination',T.chooseFurthestDestination(current,id));continue;
+          const stations=f.furthestSelection?.stationIds||[],id=decide(provider,'furthest-destination',current,{stations},!!config.requireDecisions);if(!id)return {snapshot:current,status:'decision-required',decision:'furthest-destination',options:stations,transitions,trace};record('furthest-destination',T.chooseFurthestDestination(current,id));continue;
         }
         return {snapshot:current,status:'unsupported-choice',effect,transitions,trace};
       }
@@ -303,10 +221,10 @@
     // One policy instance (and therefore one private commitment memory) per player/strategy/game.
     const policyInstances={};
     const gameConfig={...config,policyInstances};
-    const policyDiagnostics=()=>Object.fromEntries(Object.entries(policyInstances).filter(([,p])=>p?.policyName==='committed-route-planner'||p?.policyName==='disruption-aware'||p?.policyName?.startsWith('advance-')).map(([key,p])=>{const m=p.memory;return [key,{policyName:p.policyName,switchThreshold:p.switchThreshold,disruptionWeight:p.disruptionWeight??0,replanEveryAssessment:!!p.replanEveryAssessment,routeChanges:m.routeChanges,materialSwitches:m.materialSwitches,forcedReplans:m.forcedReplans,reassessments:m.reassessments,blockerReassessments:m.blockerReassessments||0,positionReplans:m.positionReplans,routeAdvances:m.routeAdvances||0,suppressedNoOpMoves:m.suppressedNoOpMoves||0,commitmentSinceTurn:m.commitmentSinceTurn??null,switchReasons:m.switchReasons.slice(),assessments:m.assessments.map(x=>({...x,committedOrder:x.committedOrder.slice(),optimalOrder:x.optimalOrder.slice()}))}];}));
+    const policyDiagnostics=()=>Object.fromEntries(Object.entries(policyInstances).filter(([,p])=>['committed-route-planner','advance-only','advance-threshold'].includes(p?.policyName)).map(([key,p])=>{const m=p.memory;return [key,{policyName:p.policyName,routeChanges:m.routeChanges,materialSwitches:m.materialSwitches,forcedReplans:m.forcedReplans,reassessments:m.reassessments,positionReplans:m.positionReplans,routeAdvances:m.routeAdvances||0,switchReasons:m.switchReasons.slice(),assessments:m.assessments.map(x=>({...x,committedOrder:x.committedOrder.slice(),optimalOrder:x.optimalOrder.slice()}))}];}));
     const limit=config.maxTurns||500;
     while(turns<limit && current.fields.phase!=='GAME_OVER'){
-      const result=runTurn(current,{...gameConfig,stopAfterTurn:true,simulationTurn:turns+1});
+      const result=runTurn(current,{...gameConfig,stopAfterTurn:true});
       current=result.snapshot; allTrace.push(...result.trace.map(x=>({...x,turn:turns+1})));
       if(result.status==='game-over')break;
       if(result.status==='turn-skipped'){turns++;continue;}

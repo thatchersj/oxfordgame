@@ -352,6 +352,7 @@
             placement)</span>
         </label>
 
+        <button id="btn-online-multiplayer" type="button" class="w-full mb-2 py-3 rounded-2xl border-2 border-blue-800 text-blue-900 font-bold text-xs tracking-widest uppercase">Play Online · 4 Players</button>
         <button id="btn-start-game" type="button"
           class="w-full py-3.5 rounded-2xl bg-[#002147] hover:bg-[#00316b] text-amber-300 font-oxford font-bold text-base sm:text-lg tracking-wider shadow-xl border border-[#b8860b] active:scale-[0.99] transition">
           MATRICULATE!
@@ -761,17 +762,17 @@
   <!-- ===================================================================== -->
   <!-- APPLICATION SCRIPT & ENGINE                                           -->
   <!-- ===================================================================== -->
-  <script src="board-data.js?v=3.6.3"></script>
+  <script src="board-data.js"></script>
   <script src="random-source.js"></script>
   <script src="engine-state.js"></script>
   <script src="move-simulation.js"></script>
   <script src="turn-simulation.js"></script>
-  <script src="ai-policies.js?v=3.6.0"></script>
-  <script src="legacy-ai-adapters.js?v=3.6.0"></script>
-  <script src="game-simulation.js?v=3.6.3"></script>
-  <script src="tournament-benchmark.js?v=3.6.3"></script>
+  <script src="ai-policies.js?v=3.5.5"></script>
+  <script src="legacy-ai-adapters.js?v=3.5.5"></script>
+  <script src="game-simulation.js?v=3.5.5"></script>
+  <script src="tournament-benchmark.js?v=3.5.5"></script>
   <script>
-    const GAME_BUILD_VERSION = "Engine Audit 45.1 — Milestone 3.6.5.1 Gzip MIME Correction";
+    const GAME_BUILD_VERSION = "Engine Audit 30.0 — Milestone 3.5.5 Route Commitment Experiments";
     /**
      * =========================================================================
      * 0. PWA MANIFEST, SERVICE WORKER & SAFE UI HELPERS
@@ -797,7 +798,7 @@
 
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
           const swCode = `
-            const CACHE = 'oxford-game-m3-6-2';
+            const CACHE = 'oxford-game-m3-5-1';
             self.addEventListener('install', e => {
               self.skipWaiting();
               e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./']).catch(() => {})));
@@ -975,9 +976,6 @@
       initialBlockersLeft: [],
       hazardDeck: [],
       hazardDiscard: [],
-      publicHazardHistory: [],
-      publicHazardCycleDraws: [],
-      publicTurnCounts: {},
       dieRoll: null,
       reachableMoves: [],
       pendingMoveOption: null,
@@ -1030,12 +1028,9 @@
     }
 
     function drawHazard() {
-      if (state.hazardDeck.length === 0) { state.hazardDeck = shuffle(state.hazardDiscard, 'hazard'); state.hazardDiscard = []; state.publicHazardCycleDraws = []; }
+      if (state.hazardDeck.length === 0) { state.hazardDeck = shuffle(state.hazardDiscard, 'hazard'); state.hazardDiscard = []; }
       const card = state.hazardDeck.pop();
       state.hazardDiscard.push(card);
-      const draw = { cardId: card.id || null, effect: card.effect || null, playerId: state.players[state.currentIdx]?.id ?? null };
-      state.publicHazardHistory.push(draw);
-      state.publicHazardCycleDraws.push(draw);
       document.getElementById('hud-hazard-count').textContent = state.hazardDeck.length;
       return card;
     }
@@ -1087,6 +1082,7 @@
     function triggerPassAndPlayCurtain(callback) {
       const p = activePlayer();
       const humanPlayers = state.players.filter(pl => pl.type === 'human');
+      if (window.__OXFORD_ONLINE_MODE) { if (callback) callback(); return; }
       if (humanPlayers.length > 1 && p && p.type === 'human') {
         document.getElementById('pass-phone-title').textContent = `Pass to ${p.name}`;
         const readyBtn = document.getElementById('btn-pass-phone-ready');
@@ -1106,9 +1102,6 @@
       state.blockers.clear();
       state.hazardDeck = buildDeck();
       state.hazardDiscard = [];
-      state.publicHazardHistory = [];
-      state.publicHazardCycleDraws = [];
-      state.publicTurnCounts = {};
       state.dieRoll = null;
       state.reachableMoves = [];
       state.directSelection = null;
@@ -1535,12 +1528,6 @@
         overlay.remove();
         if (!friend) return;
         if (friend.type !== 'human') {
-          // Asking an AI friend replaces the pending movement action. Clear it
-          // before teleport processing starts, because arrival may pause for a
-          // blocker relocation or Souvenir acknowledgement before its callback.
-          state.reachableMoves = [];
-          state.dieRoll = null;
-          state.directSelection = null;
           const destId = pickAIDirectionForHuman(friend, targetPlayer);
           const stName = STATION_MAP.get(destId).name;
           const msg = `${escapeHTML(targetPlayer.name)} asked <strong>${escapeHTML(friend.name)}</strong> for help and was directed to <strong>${escapeHTML(stName)}</strong>.`;
@@ -3375,9 +3362,6 @@
       state.initialBlockersLeft = [];
       state.hazardDeck = [];
       state.hazardDiscard = [];
-      state.publicHazardHistory = [];
-      state.publicHazardCycleDraws = [];
-      state.publicTurnCounts = {};
       state.dieRoll = null;
       state.reachableMoves = [];
       state.pendingMoveOption = null;
@@ -3435,7 +3419,22 @@
           drawCounts: () => Object.fromEntries(window.OxfordRandom.STREAM_NAMES.map(name => [name, state.randomSources.get(name).getDrawCount()])),
           sample: (seed, stream, count = 5) => { const source=window.OxfordRandom.createStreams(seed).get(stream); return Array.from({length:count}, () => source.nextFloat()); }
         }),
+        startOnlineMatch: roster => { if (!Array.isArray(roster) || roster.length !== 4) throw new Error('Online games require exactly four players.'); window.__OXFORD_ONLINE_MODE = true; initMatch(roster.map((p,i)=>({name:String(p.name||`Player ${i+1}`).slice(0,24),type:'human'})), true); },
         engineState: Object.freeze({
+          restore: snapshot => {
+            window.OxfordEngineState.validate(snapshot);
+            const fields = window.OxfordEngineState.cloneValue(snapshot.fields);
+            window.OxfordEngineState.STATE_FIELDS.forEach(key => { state[key] = fields[key]; });
+            state.blockers = new Set(fields.blockers || []);
+            state.players = fields.players || [];
+            state.randomSources = window.OxfordRandom.createStreams(snapshot.random);
+            clearTransientGameOverlays();
+            if (state.phase !== 'WELCOME') document.getElementById('modal-welcome').classList.add('hidden');
+            document.getElementById('modal-pass-phone').classList.add('hidden');
+            document.getElementById('modal-victory').classList.toggle('hidden', state.phase !== 'GAME_OVER');
+            renderMap(); syncHUD();
+            return { phase: state.phase, currentIdx: state.currentIdx, players: state.players.length };
+          },
           capture: () => window.OxfordEngineState.capture(state),
           clone: snapshot => window.OxfordEngineState.clone(snapshot),
           serialize: snapshot => window.OxfordEngineState.serialize(snapshot),
@@ -3445,7 +3444,7 @@
         moveSimulation: Object.freeze({
           simulateMove: (snapshot, move) => window.OxfordMoveSimulation.simulateMove(snapshot, move)
         }),
-        aiPolicies: Object.freeze({ createPolicy: name => window.OxfordAIPolicies.createPolicy(name), createCommittedRoutePolicy: options => window.OxfordAIPolicies.createCommittedRoutePolicy(options), createDisruptionAwareRoutePolicy: options => window.OxfordAIPolicies.createDisruptionAwareRoutePolicy(options), createAdvancingRoutePolicy: (mode, options) => window.OxfordAIPolicies.createAdvancingRoutePolicy(mode, options), createPolicies: () => window.OxfordAIPolicies.createPolicies(), planRoute: (...args) => window.OxfordAIPolicies.planRoute(...args), routePlannerMove: (...args) => window.OxfordAIPolicies.routePlannerMove(...args), routePlanFrom: (...args) => window.OxfordAIPolicies.routePlanFrom(...args), routeCostFrom: (...args) => window.OxfordAIPolicies.routeCostFrom(...args), objectiveExposure: (...args) => window.OxfordAIPolicies.objectiveExposure(...args), disruptionRoutePlanFrom: (...args) => window.OxfordAIPolicies.disruptionRoutePlanFrom(...args) }),
+        aiPolicies: Object.freeze({ createPolicy: name => window.OxfordAIPolicies.createPolicy(name), createCommittedRoutePolicy: options => window.OxfordAIPolicies.createCommittedRoutePolicy(options), createPolicies: () => window.OxfordAIPolicies.createPolicies(), planRoute: (...args) => window.OxfordAIPolicies.planRoute(...args), routePlannerMove: (...args) => window.OxfordAIPolicies.routePlannerMove(...args), routePlanFrom: (...args) => window.OxfordAIPolicies.routePlanFrom(...args), routeCostFrom: (...args) => window.OxfordAIPolicies.routeCostFrom(...args) }),
         legacyAI: Object.freeze({ createPolicy: name => window.OxfordLegacyAIAdapters.createPolicy(name), createPolicies: () => window.OxfordLegacyAIAdapters.createPolicies(), selectBlockerSource: (...args) => window.OxfordLegacyAIAdapters.selectBlockerSource(...args) }),
         gameSimulation: Object.freeze({
           observation: snapshot => window.OxfordGameSimulation.observation(snapshot),
@@ -3471,7 +3470,6 @@
         }),
         getBoard: () => ({
           stations: STATIONS.map(s => ({ id: s.id, name: s.name, type: s.type, lines: [...s.lines] })),
-          souvenirPool: SOUVENIR_POOL.map(s => ({ id: s.id, name: s.name, type: s.type, lines: [...s.lines] })),
           lines: Object.keys(LINES),
           routes: Object.fromEntries(Object.entries(LINE_ROUTES).map(([k, v]) => [k, v.map(branch => [...branch])])),
           hazardCards: HAZARD_CARDS.map(c => ({ id: c.id, count: c.count, effect: c.effect }))
@@ -3513,9 +3511,6 @@
           state.pendingHazard = config.pendingHazard ? { ...config.pendingHazard } : null;
           state.hazardDeck = config.hazardDeck ? config.hazardDeck.map(c => ({ ...c })) : [];
           state.hazardDiscard = config.hazardDiscard ? config.hazardDiscard.map(c => ({ ...c })) : [];
-          state.publicHazardHistory = config.publicHazardHistory ? window.OxfordEngineState.cloneValue(config.publicHazardHistory) : [];
-          state.publicHazardCycleDraws = config.publicHazardCycleDraws ? window.OxfordEngineState.cloneValue(config.publicHazardCycleDraws) : [];
-          state.publicTurnCounts = config.publicTurnCounts ? window.OxfordEngineState.cloneValue(config.publicTurnCounts) : {};
           state.graduateSelection = null;
           state.gdsSelection = null;
           state.furthestSelection = null;
@@ -3847,6 +3842,7 @@
           if (!target) throw new Error(`No player with id ${targetPlayerId}.`);
           openDirectFriendChooser(target, state.players.filter(pl => pl.id !== targetPlayerId));
         },
+        handleStationClick: stationId => onStationClicked(stationId),
         executeConfirmedMove: option => executeConfirmedMove({ ...option, path: [...(option.path || [])], reopenedBlockers: [...(option.reopenedBlockers || [])] }),
         handleBlockerRelocateTap: stationId => handleBlockerRelocateTap(stationId),
         resetToWelcomeScreen: () => resetToWelcomeScreen(),
@@ -3893,6 +3889,8 @@
       renderMap();
     };
   </script>
+  <script src="./multiplayer-config.js"></script>
+  <script src="./multiplayer.js"></script>
 
 </body>
 
