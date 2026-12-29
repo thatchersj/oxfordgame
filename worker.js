@@ -7,7 +7,7 @@ export default {
     const name = (url.searchParams.get('name') || 'Player').slice(0, 24);
     if (room.length < 4 || room.length > 6) return new Response('Invalid room code.', { status: 400 });
     const id = env.OXFORD_ROOMS.idFromName(room);
-    return env.OXFORD_ROOMS.get(id).fetch(request, { headers: { 'x-room': room, 'x-player-name': name } });
+    return env.OXFORD_ROOMS.get(id).fetch(request);
   }
 };
 
@@ -17,7 +17,7 @@ export class OxfordRoom {
   broadcast(message) { const data = JSON.stringify(message); for (const ws of this.sockets.keys()) { try { ws.send(data); } catch (_) {} } }
   async fetch(request) {
     const pair = new WebSocketPair(); const [client, server] = Object.values(pair);
-    const name = request.headers.get('x-player-name') || 'Player';
+    const name = new URL(request.url).searchParams.get('name') || 'Player';
     if (this.nextSeat >= 4) return new Response('This room already has four players.', { status: 409 });
     const seat = this.nextSeat++;
     server.accept(); this.sockets.set(server, { seat, name });
