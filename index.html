@@ -3419,7 +3419,7 @@
           drawCounts: () => Object.fromEntries(window.OxfordRandom.STREAM_NAMES.map(name => [name, state.randomSources.get(name).getDrawCount()])),
           sample: (seed, stream, count = 5) => { const source=window.OxfordRandom.createStreams(seed).get(stream); return Array.from({length:count}, () => source.nextFloat()); }
         }),
-        startOnlineMatch: roster => { if (!Array.isArray(roster) || roster.length !== 4) throw new Error('Online games require exactly four players.'); window.__OXFORD_ONLINE_MODE = true; initMatch(roster.map((p,i)=>({name:String(p.name||`Player ${i+1}`).slice(0,24),type:'human'})), true); },
+        startOnlineMatch: roster => { if (!Array.isArray(roster) || roster.length < 2 || roster.length > 4) throw new Error('Online games require two to four players.'); window.__OXFORD_ONLINE_MODE = true; initMatch(roster.map((p,i)=>({name:String(p.name||`Player ${i+1}`).slice(0,24),type:'human'})), true); },
         engineState: Object.freeze({
           restore: snapshot => {
             window.OxfordEngineState.validate(snapshot);

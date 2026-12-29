@@ -18,7 +18,8 @@
   function renderSeats(players) {
     roomPlayers = players || [];
     $('ox-online-seats').innerHTML = '<b>ROOM ' + room + '</b><br>' + [0,1,2,3].map(i => { const p=players.find(x=>x.seat===i); return `${i+1}. ${p ? p.name + (p.seat===seat?' (you)':'') : '<span style="color:#94a3b8">Waiting for player…</span>'}`; }).join('<br>');
-    $('ox-online-start').style.display = isHost && players.length===4 ? 'block' : 'none';
+    $('ox-online-start').style.display = isHost && players.length>=2 && players.length<=4 ? 'block' : 'none';
+$('ox-online-start').textContent = `START GAME (${players.length} PLAYERS)`;
   }
   function startSnapshotLoop() {
     clearInterval(snapshotTimer);
@@ -35,7 +36,7 @@
     socket.onopen = () => status('Connected. Waiting for room details…');
     socket.onmessage = ev => {
       const msg = JSON.parse(ev.data);
-      if (msg.type==='welcome') { seat=msg.seat; isHost=msg.host; status(isHost?'You created the room. Share the code with three friends.':'Joined room. Waiting for the host.'); renderSeats(msg.players); if(isHost) startSnapshotLoop(); }
+      if (msg.type==='welcome') { seat=msg.seat; isHost=msg.host; status(isHost?'You created the room. Invite 1–3 other players.':'Joined room. Waiting for the host.'); renderSeats(msg.players); if(isHost) startSnapshotLoop(); }
       if (msg.type==='players') { renderSeats(msg.players); if(msg.players.length===4) status('All four players are connected.'); }
       if (msg.type==='action' && isHost) {
         try { if (msg.seat !== window.OxfordGameTest.engineState.capture().fields.currentIdx) return; if (msg.station) window.OxfordGameTest.handleStationClick(msg.station); else if (msg.button) $(msg.button)?.click(); } catch(err) { console.error('Remote action rejected',err); }
@@ -58,7 +59,11 @@
   $('ox-online-start').onclick = () => {
     if (!isHost) return;
     window.__oxfordOnlineStarting = true;
-    const roster = [0,1,2,3].map(i=>({name:(roomPlayers.find(p=>p.seat===i)?.name || `Player ${i+1}`),type:'human'}));
+    const roster = roomPlayers.slice().sort((a,b)=>a.seat-b.seat).map((p,i)=>({name:p.name || `Player ${i+1}`,type:'human'}));
+if (roster.length < 2 || roster.length > 4) {
+  status('A game needs 2–4 connected players.');
+  return;
+}
     window.__oxfordOnlineRoster = roster;
     send({type:'start'});
     hide();
