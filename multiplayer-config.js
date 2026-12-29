@@ -1,2 +1,2 @@
-/* Set this to the deployed Cloudflare Worker WebSocket URL. */
-window.OXFORD_MULTIPLAYER_URL = 'wss://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev';
+/* Cloudflare multiplayer Worker */
+window.OXFORD_MULTIPLAYER_URL = 'wss://oxford-game-multiplayer.thatchersj.workers.dev';
