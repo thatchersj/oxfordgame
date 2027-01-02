@@ -15,3 +15,15 @@ node --test tests-multiplayer-worker.mjs tests-multiplayer-client.mjs
 ```
 
 The tests cover Worker lobby/action relay and static client integration contracts. They do not replace a live multi-device Cloudflare playtest.
+
+
+## Remote move confirmation fix — 2 January 2027
+
+- A guest selecting a reachable station now opens the move-confirmation dialog on the guest device.
+- The same station selection is sent to the host to stage the authoritative pending move.
+- The host-side dialog is hidden while retaining the pending move, so the host is not left with an unclickable popup.
+- Guest route selection is sent to the host and applied to the authoritative pending move.
+- Guest Confirm/Cancel actions are relayed to the host, which remains responsible for executing the game-state change.
+- Added client regression assertions for this interaction path.
+
+Validation: `node --check` passed for `multiplayer.js`, `worker.js`, and the inline game script. Both multiplayer client and Worker test suites passed. Live two-device confirmation still needs playtesting.

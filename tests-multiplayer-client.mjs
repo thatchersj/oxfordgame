@@ -12,3 +12,11 @@ assert.match(client,/action:'roll'/,'guest sends a semantic dice-roll action');
 assert.match(client,/OxfordOnlineAPI\.rollDie\(\)/,'host executes the guest dice-roll action through the engine API');
 assert.match(worker,/action:m\.action/,'Worker forwards semantic action type to host');
 console.log('PASS online manual blockers, private hands, local turn ownership and guest dice-roll routing');
+
+assert.match(html,/hideMoveConfirmation:/,'engine exposes a way to hide the host-side move dialog without clearing the pending move');
+assert.match(html,/setPendingMoveOption:/,'engine exposes authoritative route-option selection for a remote confirmation');
+assert.match(client,/window\.OxfordOnlineAPI\.handleStationClick\(stationId\);\s*send\(\{type:'action',station:stationId\}\)/,'guest opens its own move confirmation while asking host to stage the authoritative move');
+assert.match(client,/action==='move-option'/,'host receives the guest selected route option');
+assert.match(client,/button\.id==='btn-accept-move'/,'guest confirmation is relayed to the host');
+assert.match(client,/confirm-move-route-select/,'guest route choice is relayed to the host');
+console.log('PASS guest-local move confirmation, route choice and authoritative host confirmation');

@@ -26,7 +26,7 @@
       else if(m.type==='lobby')render(m.state);
       else if(m.type==='start'){if(m.hostId)isHost=m.hostId===playerId;try{initialise(m.roster);status('Game started.');}catch(e){status('Could not start game: '+e.message);console.error('Online start failed',e,m);}}
       else if(m.type==='snapshot'&&!isHost)applySnapshot(m.snapshot,m.version);
-      else if(m.type==='action'&&isHost){try{const snap=window.OxfordOnlineAPI.capture();if(snap.fields.currentIdx!==m.seat)return;if(m.station)window.OxfordOnlineAPI.handleStationClick(m.station);else if(m.action==='roll')window.OxfordOnlineAPI.rollDie();else if(m.button)$(`${'#'}${CSS.escape(m.button)}`)?.click();}catch(e){console.error('Remote action rejected',e);status('Remote action failed: '+e.message);}}
+      else if(m.type==='action'&&isHost){try{const snap=window.OxfordOnlineAPI.capture();if(snap.fields.currentIdx!==m.seat)return;if(m.station){window.OxfordOnlineAPI.handleStationClick(m.station);window.OxfordOnlineAPI.hideMoveConfirmation?.();}else if(m.action==='move-option')window.OxfordOnlineAPI.setPendingMoveOption?.(m.index);else if(m.action==='roll')window.OxfordOnlineAPI.rollDie();else if(m.button)$(`${'#'}${CSS.escape(m.button)}`)?.click();}catch(e){console.error('Remote action rejected',e);status('Remote action failed: '+e.message);}}
       else if(m.type==='playerInactive'){window.OxfordOnlineAPI?.setInactive?.(m.playerId);status('A player did not reconnect and is now inactive.');}
       else if(m.type==='hostChanged'){window.__OXFORD_ONLINE_PAUSED=false;isHost=m.hostId===playerId;roomState={...(roomState||{}),hostId:m.hostId,paused:false};if(m.snapshot)applySnapshot(m.snapshot,m.version||latestVersion+1);if(isHost)startSnapshotLoop();else clearInterval(snapshotTimer);status(isHost?'You are now the game host. Authority and the latest game state have transferred.':'The game host has changed.');}
       else if(m.type==='resume'){window.__OXFORD_ONLINE_PAUSED=false;roomState={...(roomState||{}),paused:false};if(m.snapshot)applySnapshot(m.snapshot,m.version||latestVersion+1);status('Host reconnected. Game resumed.');}
@@ -37,6 +37,26 @@
   $('ox-online-ready').onclick=()=>send({type:'ready',ready:true});$('ox-online-game-name').addEventListener('change',()=>send({type:'gameName',name:$('ox-online-game-name').value}));$('ox-online-start').onclick=()=>send({type:'start'});
   $('ox-online-seats').addEventListener('click',e=>{const b=e.target.closest('[data-remove-bot]');if(b)send({type:'removeBot',id:b.dataset.removeBot});});
   $('ox-online-name').addEventListener('change',()=>{if(socket?.readyState===WebSocket.OPEN)send({type:'rename',name:$('ox-online-name').value});});
-  document.addEventListener('click',e=>{if(roomState?.phase==='game'&&window.__OXFORD_ONLINE_PAUSED){e.preventDefault();e.stopImmediatePropagation();return;}if(!socket||applyingRemote||socket.readyState!==WebSocket.OPEN||roomState?.phase!=='game')return;const station=e.target.closest?.('[data-sid]'),button=e.target.closest?.('button[id]');if(!station&&!button)return;const snap=window.OxfordOnlineAPI?.capture?.();if(!snap||snap.fields.phase==='WELCOME'||panel.style.display==='flex')return;if(snap.fields.players?.[snap.fields.currentIdx]?.serverId!==window.__OXFORD_ONLINE_PLAYER_ID){e.preventDefault();e.stopImmediatePropagation();return;}if(isHost)return;e.preventDefault();e.stopImmediatePropagation();send(station?{type:'action',station:station.getAttribute('data-sid')}:button.id==='btn-roll-die'?{type:'action',action:'roll'}:{type:'action',button:button.id});},true);
+  document.addEventListener('click',e=>{if(roomState?.phase==='game'&&window.__OXFORD_ONLINE_PAUSED){e.preventDefault();e.stopImmediatePropagation();return;}if(!socket||applyingRemote||socket.readyState!==WebSocket.OPEN||roomState?.phase!=='game')return;const station=e.target.closest?.('[data-sid]'),button=e.target.closest?.('button[id]');if(!station&&!button)return;const snap=window.OxfordOnlineAPI?.capture?.();if(!snap||snap.fields.phase==='WELCOME'||panel.style.display==='flex')return;if(snap.fields.players?.[snap.fields.currentIdx]?.serverId!==window.__OXFORD_ONLINE_PLAYER_ID){e.preventDefault();e.stopImmediatePropagation();return;}if(isHost)return;
+      if(station){
+        const stationId=station.getAttribute('data-sid');
+        e.preventDefault();e.stopImmediatePropagation();
+        window.OxfordOnlineAPI.handleStationClick(stationId);
+        send({type:'action',station:stationId});
+        return;
+      }
+      if(button){
+        e.preventDefault();e.stopImmediatePropagation();
+        if(button.id==='btn-roll-die')send({type:'action',action:'roll'});
+        else if(button.id==='btn-accept-move'){window.OxfordOnlineAPI.hideMoveConfirmation?.();send({type:'action',button:'btn-accept-move'});}
+        else if(button.id==='btn-cancel-move'){window.OxfordOnlineAPI.hideMoveConfirmation?.();send({type:'action',button:'btn-cancel-move'});}
+        else send({type:'action',button:button.id});
+      }
+    },true);
+    document.getElementById('confirm-move-route-select')?.addEventListener('change',e=>{
+      if(!isHost&&roomState?.phase==='game'&&socket?.readyState===WebSocket.OPEN){
+        send({type:'action',action:'move-option',index:Number(e.target.value)});
+      }
+    });
   window.addEventListener('beforeunload',()=>{try{socket?.close();}catch{}});
 })();

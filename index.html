@@ -3453,6 +3453,17 @@
             return { phase: state.phase, currentIdx: state.currentIdx, players: state.players.length };
           },
           handleStationClick: stationId => onStationClicked(stationId),
+      hideMoveConfirmation: () => document.getElementById('modal-confirm-move')?.classList.add('hidden'),
+      setPendingMoveOption: index => {
+        const options = state.reachableMoves.filter(m => m.stationId === state.pendingMoveOption?.stationId);
+        if (!options.length) return false;
+        const option = options[Math.max(0, Math.min(options.length - 1, Number(index) || 0))];
+        state.pendingMoveOption = option;
+        const select = document.getElementById('confirm-move-route-select');
+        if (select) select.value = String(options.indexOf(option));
+        renderMoveConfirmationDetails(option);
+        return true;
+      },
       capture: () => window.OxfordEngineState.capture(state),
           clone: snapshot => window.OxfordEngineState.clone(snapshot),
           serialize: snapshot => window.OxfordEngineState.serialize(snapshot),
