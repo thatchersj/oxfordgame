@@ -1126,6 +1126,8 @@
         }));
         return {
           id: idx,
+          serverId: cfg.serverId || null,
+          active: true,
           name: cfg.name.trim() || `Player ${idx + 1}`,
           type: cfg.type,
           color: PLAYER_PALETTE[idx % PLAYER_PALETTE.length],
@@ -1170,14 +1172,14 @@
     }
 
     function playerOccupiesStation(stationId) {
-      return stationId === state.blockerForbiddenStationId || state.players.some(pl => pl.stationId === stationId);
+      return stationId === state.blockerForbiddenStationId || state.players.some(pl => pl.active !== false && pl.stationId === stationId);
     }
 
     function isLegalBlockerDestination(stationId, blockerSet = state.blockers, occupiedSet = null, reservedStationId = state.blockerForbiddenStationId) {
       // The pure board module requires explicit sets. This legacy application
       // adapter supplies live-game context for existing rule/UI callers.
       const occupied = occupiedSet == null
-        ? new Set(state.players.map(pl => pl.stationId))
+        ? new Set(state.players.filter(pl => pl.active !== false).map(pl => pl.stationId))
         : occupiedSet;
       return window.OxfordBoardData.isLegalBlockerDestination(stationId, blockerSet, occupied, reservedStationId);
     }
@@ -1750,7 +1752,7 @@
         return;
       }
 
-      if (!isLegalBlockerDestination(stationId, state.blockers, new Set(state.players.map(pl => pl.stationId)))) {
+      if (!isLegalBlockerDestination(stationId, state.blockers, new Set(state.players.filter(pl => pl.active !== false).map(pl => pl.stationId)))) {
         if (!isBot) {
           sfx.invalid();
           showToast(stationId === 'sheldonian' ? 'The Sheldonian Theatre cannot be blocked.' :
@@ -1818,6 +1820,10 @@
             safetyCounter++;
             nextIdx = (nextIdx + 1) % state.players.length;
             const nextP = state.players[nextIdx];
+            if (nextP.active === false) {
+              addLog(`⏭️ ${escapeHTML(nextP.name)} is inactive; their turn is skipped.`);
+              continue;
+            }
             if (nextP.skipNextTurn) {
               const reason = nextP.skipNextTurnReason;
               nextP.skipNextTurn = false;
@@ -1904,7 +1910,7 @@
     }
 
     function pickAIBlockerStation(aiPlayer) {
-      const cands = STATIONS.filter(s => isLegalBlockerDestination(s.id, state.blockers, new Set(state.players.map(pl => pl.stationId))));
+      const cands = STATIONS.filter(s => isLegalBlockerDestination(s.id, state.blockers, new Set(state.players.filter(pl => pl.active !== false).map(pl => pl.stationId))));
       let best = cands[0]?.id;
       let bestScore = -Infinity;
 
@@ -2751,6 +2757,7 @@
 
       const byStation = new Map();
       state.players.forEach(p => {
+        if (p.active === false) return;
         if (!byStation.has(p.stationId)) byStation.set(p.stationId, []);
         byStation.get(p.stationId).push(p);
       });
@@ -3435,7 +3442,8 @@
             renderMap(); syncHUD();
             return { phase: state.phase, currentIdx: state.currentIdx, players: state.players.length };
           },
-          capture: () => window.OxfordEngineState.capture(state),
+          handleStationClick: stationId => onStationClicked(stationId),
+      capture: () => window.OxfordEngineState.capture(state),
           clone: snapshot => window.OxfordEngineState.clone(snapshot),
           serialize: snapshot => window.OxfordEngineState.serialize(snapshot),
           deserialize: serialized => window.OxfordEngineState.deserialize(serialized),
@@ -3647,7 +3655,7 @@
               state.blockerForbiddenStationId=forbidden||null;
               const dest=pickAIBlockerStation(actor);
               state.blockerForbiddenStationId=oldForbidden;
-              if(dest && isLegalBlockerDestination(dest, state.blockers, new Set(state.players.map(pl => pl.stationId)))) state.blockers.add(dest);
+              if(dest && isLegalBlockerDestination(dest, state.blockers, new Set(state.players.filter(pl => pl.active !== false).map(pl => pl.stationId)))) state.blockers.add(dest);
               else state.blockers.add(source);
             }
           };
@@ -3883,6 +3891,33 @@
         })
       });
     }
+
+    // Production online bridge. Kept outside the developer-only ?test=1 seam so
+    // ordinary deployed clients can initialise and synchronise real matches.
+    window.OxfordOnlineAPI = Object.freeze({
+      startMatch: (roster, autoBlockers = true) => {
+        if (!Array.isArray(roster) || roster.length < 2 || roster.length > 6) throw new Error('Games require 2–6 players.');
+        window.__OXFORD_ONLINE_MODE = true;
+        initMatch(roster.map((p, i) => ({ name: String(p.name || `Player ${i + 1}`).slice(0, 24), serverId:p.id || null, type: p.type === 'human' ? 'human' : (p.type || 'medium') })), autoBlockers);
+      },
+      handleStationClick: stationId => onStationClicked(stationId),
+      setInactive: serverId => { const p=state.players.find(x=>x.serverId===serverId); if(!p || p.active===false)return false; const idx=state.players.indexOf(p); p.active=false; p.inactiveAt=Date.now(); if(state.currentIdx===idx && state.phase!=='GAME_OVER'){ state.currentIdx=(idx+1)%state.players.length; let n=0; while(n<state.players.length&&state.players[state.currentIdx].active===false){state.currentIdx=(state.currentIdx+1)%state.players.length;n++;} if(n<state.players.length&&['ROLL_DIE','SELECT_MOVE','MOVE_BLOCKER'].includes(state.phase)){state.phase='ROLL_DIE';state.reachableMoves=[];state.dieRoll=null;} } renderMap(); syncHUD(); addLog(`${escapeHTML(p.name)} became inactive after disconnecting.`); return true; },
+      capture: () => window.OxfordEngineState.capture(state),
+      restore: snapshot => {
+        window.OxfordEngineState.validate(snapshot);
+        const fields = window.OxfordEngineState.cloneValue(snapshot.fields);
+        window.OxfordEngineState.STATE_FIELDS.forEach(key => { state[key] = fields[key]; });
+        state.blockers = new Set(fields.blockers || []);
+        state.players = fields.players || [];
+        state.randomSources = window.OxfordRandom.createStreams(snapshot.random);
+        clearTransientGameOverlays();
+        if (state.phase !== 'WELCOME') document.getElementById('modal-welcome').classList.add('hidden');
+        document.getElementById('modal-pass-phone').classList.add('hidden');
+        document.getElementById('modal-victory').classList.toggle('hidden', state.phase !== 'GAME_OVER');
+        renderMap(); syncHUD();
+        return { phase: state.phase, currentIdx: state.currentIdx, players: state.players.length };
+      }
+    });
 
     window.onload = function () {
       renderWelcomeRoster();
