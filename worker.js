@@ -1,6 +1,7 @@
 /* Oxford Game multiplayer room relay. Durable Object is authoritative for lobby,
  * membership, readiness, reconnect grace and host election. The game host remains
- * authoritative for game rules; snapshots are transferred on host migration. */
+ * authoritative for game rules; snapshots are transferred on host migration. 
+ */
 const MAX_HUMANS = 4, MAX_PLAYERS = 6, GRACE_MS = 15000;
 const cleanName = v => String(v || 'Player').trim().slice(0, 24) || 'Player';
 const validCode = v => /^[A-Z0-9]{4,6}$/.test(v);
