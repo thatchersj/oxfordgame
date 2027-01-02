@@ -1,7 +1,6 @@
 /* Oxford Game multiplayer room relay. Durable Object is authoritative for lobby,
  * membership, readiness, reconnect grace and host election. The game host remains
- * authoritative for game rules; snapshots are transferred on host migration. 
- */
+ * authoritative for game rules; snapshots are transferred on host migration. */
 const MAX_HUMANS = 4, MAX_PLAYERS = 6, GRACE_MS = 15000;
 const cleanName = v => String(v || 'Player').trim().slice(0, 24) || 'Player';
 const validCode = v => /^[A-Z0-9]{4,6}$/.test(v);
@@ -96,7 +95,7 @@ export class OxfordRoom {
       this.broadcast({type:'snapshot',version:this.state.version,snapshot:m.snapshot});
     } else if(m.type==='action' && this.state.phase==='game' && !host && actor.status==='active') {
       if (this.state.paused) return;
-      this.send(this.connected(this.state.hostId),{type:'action',seat:actor.seat,playerId:actor.id,station:m.station,button:m.button});
+      this.send(this.connected(this.state.hostId),{type:'action',seat:actor.seat,playerId:actor.id,station:m.station,button:m.button,action:m.action});
     } else if(m.type==='hostResume' && host && this.state.paused) {
       this.state.paused=false; this.state.hostGraceUntil=null; await this.ctx.storage.deleteAlarm();
       this.broadcast({type:'resume',hostId:this.state.hostId,snapshot:this.state.snapshot,version:this.state.version});

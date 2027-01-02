@@ -2979,7 +2979,8 @@
       }
 
       const dieBtn = document.getElementById('btn-roll-die');
-      dieBtn.disabled = !(p.type === 'human' && state.phase === 'ROLL_DIE');
+      const ownsOnlineTurn = !window.__OXFORD_ONLINE_MODE || p.serverId === window.__OXFORD_ONLINE_PLAYER_ID;
+      dieBtn.disabled = !(p.type === 'human' && state.phase === 'ROLL_DIE' && ownsOnlineTurn);
 
       const instr = document.getElementById('status-instruction');
       if (state.phase === 'PLACE_BLOCKERS') {
@@ -3038,7 +3039,10 @@
       document.getElementById('hud-hazard-count').textContent = state.hazardDeck.length;
       document.getElementById('hud-blocker-count').textContent = state.blockers.size;
 
-      const viewer = p.type === 'human' ? p : (state.players.find(pl => pl.type === 'human') || p);
+      const onlineViewer = window.__OXFORD_ONLINE_MODE
+        ? state.players.find(pl => pl.serverId && pl.serverId === window.__OXFORD_ONLINE_PLAYER_ID)
+        : null;
+      const viewer = onlineViewer || (p.type === 'human' ? p : (state.players.find(pl => pl.type === 'human') || p));
       const visitedNum = viewer.souvenirs.filter(s => s.visited).length;
       document.getElementById('drawer-owner-label').textContent = `(${viewer.name})`;
       document.getElementById('drawer-progress-badge').textContent = visitedNum === viewer.souvenirs.length ? 'Return to Sheldonian!' : `${visitedNum}/${viewer.souvenirs.length}`;
@@ -3082,8 +3086,14 @@
     window.openPlayerInspector = function (playerIdx) {
       const targetP = state.players[playerIdx];
       if (!targetP) return;
+      if (window.__OXFORD_ONLINE_MODE && targetP.serverId !== window.__OXFORD_ONLINE_PLAYER_ID) {
+        showToast('Other players’ souvenir hands are private.');
+        return;
+      }
       const currP = activePlayer();
-      const isSelf = currP && currP.type === 'human' && currP.id === targetP.id;
+      const isSelf = window.__OXFORD_ONLINE_MODE
+        ? targetP.serverId === window.__OXFORD_ONLINE_PLAYER_ID
+        : !!(currP && currP.type === 'human' && currP.id === targetP.id);
 
       const av = document.getElementById('inspector-avatar');
       av.style.backgroundColor = targetP.color.hex;
@@ -3895,12 +3905,19 @@
     // Production online bridge. Kept outside the developer-only ?test=1 seam so
     // ordinary deployed clients can initialise and synchronise real matches.
     window.OxfordOnlineAPI = Object.freeze({
-      startMatch: (roster, autoBlockers = true) => {
+      startMatch: (roster, autoBlockers = false) => {
         if (!Array.isArray(roster) || roster.length < 2 || roster.length > 6) throw new Error('Games require 2–6 players.');
         window.__OXFORD_ONLINE_MODE = true;
         initMatch(roster.map((p, i) => ({ name: String(p.name || `Player ${i + 1}`).slice(0, 24), serverId:p.id || null, type: p.type === 'human' ? 'human' : (p.type || 'medium') })), autoBlockers);
       },
       handleStationClick: stationId => onStationClicked(stationId),
+      rollDie: () => {
+        if (!window.__OXFORD_ONLINE_MODE) throw new Error('Remote dice rolling is only available in an online match.');
+        const p = activePlayer();
+        if (!p || p.type !== 'human' || state.phase !== 'ROLL_DIE') return false;
+        handleRollDie();
+        return true;
+      },
       setInactive: serverId => { const p=state.players.find(x=>x.serverId===serverId); if(!p || p.active===false)return false; const idx=state.players.indexOf(p); p.active=false; p.inactiveAt=Date.now(); if(state.currentIdx===idx && state.phase!=='GAME_OVER'){ state.currentIdx=(idx+1)%state.players.length; let n=0; while(n<state.players.length&&state.players[state.currentIdx].active===false){state.currentIdx=(state.currentIdx+1)%state.players.length;n++;} if(n<state.players.length&&['ROLL_DIE','SELECT_MOVE','MOVE_BLOCKER'].includes(state.phase)){state.phase='ROLL_DIE';state.reachableMoves=[];state.dieRoll=null;} } renderMap(); syncHUD(); addLog(`${escapeHTML(p.name)} became inactive after disconnecting.`); return true; },
       capture: () => window.OxfordEngineState.capture(state),
       restore: snapshot => {

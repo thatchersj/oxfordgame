@@ -1,0 +1,14 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const html=fs.readFileSync(new URL('./index.html',import.meta.url),'utf8');
+const client=fs.readFileSync(new URL('./multiplayer.js',import.meta.url),'utf8');
+const worker=fs.readFileSync(new URL('./worker.js',import.meta.url),'utf8');
+assert.match(html,/startMatch: \(roster, autoBlockers = false\)/,'online match starts with manual initial blocker placement');
+assert.match(client,/startMatch\(ordered,false\)/,'client explicitly disables automatic blocker placement');
+assert.match(html,/window\.__OXFORD_ONLINE_PLAYER_ID/,'game identifies the local human player');
+assert.match(html,/Other players’ souvenir hands are private/,'other players’ hands are not opened in the inspector');
+assert.match(html,/const viewer = onlineViewer/,'souvenir strip is rendered for the local player online');
+assert.match(client,/action:'roll'/,'guest sends a semantic dice-roll action');
+assert.match(client,/OxfordOnlineAPI\.rollDie\(\)/,'host executes the guest dice-roll action through the engine API');
+assert.match(worker,/action:m\.action/,'Worker forwards semantic action type to host');
+console.log('PASS online manual blockers, private hands, local turn ownership and guest dice-roll routing');
