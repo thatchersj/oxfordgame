@@ -89,7 +89,7 @@ export class OxfordRoom {
       }
       this.state.phase='game'; this.state.players.forEach(p=>{if(p.type==='human')p.ready=true;});
       const roster=this.state.players.map(p=>({id:p.id,name:p.name,type:p.type==='human'?'human':p.type,seat:p.seat}));
-      this.broadcast({type:'start',roster,hostId:this.state.hostId}); this.publish();
+      this.broadcast({type:'start',roster,hostId:this.state.hostId,gameName:this.state.gameName}); this.publish();
     } else if(m.type==='snapshot' && host && this.state.phase==='game' && typeof m.snapshot==='string' && m.snapshot.length<500000) {
       this.state.snapshot=m.snapshot; this.state.version=Math.max(this.state.version+1,Number(m.version)||0);
       this.broadcast({type:'snapshot',version:this.state.version,snapshot:m.snapshot});

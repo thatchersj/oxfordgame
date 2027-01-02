@@ -12,7 +12,7 @@ await room.onMessage(host,{data:JSON.stringify({type:'start'})}); assert.equal(h
 await room.onMessage(guest,{data:JSON.stringify({type:'ready',ready:true})}); assert.equal(room.state.players[1].ready,true);
 await room.onMessage(host,{data:JSON.stringify({type:'addBot',name:'Bot A',difficulty:'hard'})}); assert.equal(room.state.players.length,3); assert.equal(room.state.players[2].type,'hard');
 await room.onMessage(guest,{data:JSON.stringify({type:'addBot',name:'Cheat'})}); assert.equal(room.state.players.length,3,'guest cannot add bots');
-await room.onMessage(host,{data:JSON.stringify({type:'start'})}); assert.equal(room.state.phase,'game'); assert.equal(host.sent.at(-1).type,'lobby'); assert.ok(host.sent.some(m=>m.type==='start'));
+await room.onMessage(host,{data:JSON.stringify({type:'start'})}); assert.equal(room.state.phase,'game'); assert.equal(host.sent.at(-1).type,'lobby'); const startMessage=host.sent.find(m=>m.type==='start'); assert.ok(startMessage); assert.deepEqual(startMessage.roster.map(p=>p.id),['h1','h2','b'+room.state.players[2].id.slice(1)]); assert.equal(startMessage.hostId,'h1');
 await room.onMessage(host,{data:JSON.stringify({type:'snapshot',version:1,snapshot:'snapshot-v1'})}); assert.equal(room.state.snapshot,'snapshot-v1');
 await room.onClose(guest); assert.equal(room.state.players[1].status,'disconnected'); assert.ok(storage.alarmAt);
 room.state.players[1].disconnectedAt=Date.now()-16000; await room.alarm(); assert.equal(room.state.players[1].status,'inactive');
